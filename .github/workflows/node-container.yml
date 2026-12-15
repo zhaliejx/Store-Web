@@ -1,0 +1,49 @@
+name: Generic Node.js container
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server.mjs"
+      - "package.json"
+      - ".env.example"
+      - "web/**"
+      - ".github/workflows/node-container.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "server.mjs"
+      - "package.json"
+      - "web/**"
+      - ".github/workflows/node-container.yml"
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Check Node backend syntax
+        run: node --check server.mjs
+      - name: Install Node backend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install frontend dependencies
+        run: npm run install:web
+      - name: Build frontend
+        run: npm run build
+      - name: Smoke-test API and SQLite
+        shell: bash
+        run: |
+          PORT=18991 DATABASE_URL=sqlite://./ci-smoke.db INITIAL_PASS=ci-test-password node server.mjs > /tmp/twilight-store.log 2>&1 &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:18991/health > /tmp/health.json; then break; fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          grep -q '"status":"ok"' /tmp/health.json
+          curl -fsS http://127.0.0.1:18991/api/products | grep -q 'Twilight Premium'
+          curl -fsS http://127.0.0.1:18991/api/branding | grep -q '"logo":""'

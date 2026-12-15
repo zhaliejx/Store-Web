@@ -19,7 +19,7 @@ struct Config {
 #[derive(Serialize)]
 struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String }
 #[derive(Deserialize)]
-struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_name: Option<String> }
+struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_name: String }
 #[derive(Deserialize)]
 struct CartItem { product_id: String, quantity: i64 }
 #[derive(Serialize)]
@@ -75,6 +75,7 @@ async fn admin_delete_product(State(state):State<AppState>,Path(id):Path<String>
 async fn checkout(State(state): State<AppState>, Json(input): Json<CheckoutRequest>)
     -> Result<Json<CheckoutResponse>, (StatusCode, Json<ApiError>)> {
     if input.items.is_empty() || input.items.len()>30 { return Err(fail(StatusCode::BAD_REQUEST,"Cart is empty or too large")); }
+    if !(3..=16).contains(&input.player_name.len()) || !input.player_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') { return Err(fail(StatusCode::BAD_REQUEST,"Enter a valid Minecraft username (3-16 letters, numbers, or underscores)")); }
     if !["gcash","maya","paypal"].contains(&input.payment_method.as_str()) {
         return Err(fail(StatusCode::BAD_REQUEST,"Unsupported payment method"));
     }
@@ -186,7 +187,7 @@ async fn paymongo_webhook(State(state):State<AppState>,headers:axum::http::Heade
     let mut mac=Hmac::<Sha256>::new_from_slice(state.config.paymongo_webhook_secret.as_bytes())
         .map_err(|_|fail(StatusCode::INTERNAL_SERVER_ERROR,"Invalid webhook secret"))?;
     mac.update(signed.as_bytes());
-    let signature_bytes=hex::decode(signature).map_err(|_|fail(StatusCode::UNAUTHORIZED,"Malformed webhook signature"))?;
+    let signature_bytes=hex::decode(*signature).map_err(|_|fail(StatusCode::UNAUTHORIZED,"Malformed webhook signature"))?;
     mac.verify_slice(&signature_bytes).map_err(|_|fail(StatusCode::UNAUTHORIZED,"PayMongo signature verification failed"))?;
 
     let event_type=payload["data"]["attributes"]["type"].as_str()
@@ -204,6 +205,14 @@ async fn paymongo_webhook(State(state):State<AppState>,headers:axum::http::Heade
         .map(|payments|payments.iter().any(|p|p["status"]=="paid")).unwrap_or(false);
     if !payment_paid{return Ok(Json(json!({"received":true,"paid":false})));}
 
+    let paid_amount=session["attributes"]["amount_paid"].as_i64()
+        .or_else(||session["attributes"]["amount_total"].as_i64())
+        .ok_or_else(||fail(StatusCode::BAD_REQUEST,"Paid amount is missing from checkout session"))?;
+    let expected_amount=sqlx::query_scalar::<_,i64>("SELECT total_minor FROM orders WHERE id=? AND provider_reference=?")
+        .bind(order_id).bind(session_id).fetch_optional(&state.db).await
+        .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+        .ok_or_else(||fail(StatusCode::CONFLICT,"Order reference or checkout session did not match"))?;
+    if paid_amount!=expected_amount{return Err(fail(StatusCode::CONFLICT,"PayMongo amount does not match the order total"));}
     let updated=sqlx::query("UPDATE orders SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND provider_reference=? AND status='pending' AND payment_method IN ('gcash','maya')")
         .bind(order_id).bind(session_id).execute(&state.db).await
         .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
@@ -281,7 +290,8 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt().with_env_filter("info").init();
     let database_url=env::var("DATABASE_URL").unwrap_or_else(|_|"sqlite://twilight-store.db".into());
-    let db=SqlitePoolOptions::new().max_connections(5).connect(&database_url).await?;
+    let options=database_url.parse::<sqlx::sqlite::SqliteConnectOptions>()?.create_if_missing(true);
+    let db=SqlitePoolOptions::new().max_connections(5).connect_with(options).await?;
     sqlx::migrate!("./migrations").run(&db).await?;
     for (id,name,description,price,category) in [
         ("tw-001","Twilight Premium","A premium membership with exclusive server perks.",24900_i64,"Ranks"),

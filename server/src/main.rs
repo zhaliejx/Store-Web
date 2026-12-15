@@ -3,7 +3,7 @@ use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
 use std::{collections::HashMap, env, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -369,7 +369,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         public_url:env::var("PUBLIC_STORE_URL").unwrap_or_else(|_|"http://localhost:5173".into()),
         plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),
         admin_token:env::var("ADMIN_API_TOKEN").unwrap_or_default(),
-        initial_user:env::var("INTIAL_USER").unwrap_or_else(|_|"Twilight".into()),
+        initial_user:env::var("INTIAL_USER").or_else(|_|env::var("INITIAL_USER")).unwrap_or_else(|_|"Twilight".into()),
         initial_pass:env::var("INITIAL_PASS").unwrap_or_else(|_|"Twilight".into()),
         initial_gmail:env::var("INITIAL_GMAIL").unwrap_or_else(|_|"twilight@twilightsmp.com".into()),
     };

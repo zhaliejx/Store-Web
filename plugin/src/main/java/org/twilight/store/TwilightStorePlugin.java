@@ -101,7 +101,7 @@ public final class TwilightStorePlugin extends JavaPlugin {
                         .replace("{product_id}", productId)
                         .replace("{quantity}", Integer.toString(quantity))
                         .replace("{order_id}", orderId);
-                    if (command.isBlank() || command.startsWith("/") || command.contains("\\n") || command.contains("\\r")) {
+                    if (command.isBlank() || command.startsWith("/") || command.indexOf(10) >= 0 || command.indexOf(13) >= 0) {
                         throw new IllegalArgumentException("Invalid command template for product " + productId);
                     }
                     commands.add(command);

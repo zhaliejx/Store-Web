@@ -6,7 +6,7 @@
   },
   "exported_at": "2026-12-15T00:00:00+00:00",
   "name": "Twilight Store",
-  "author": "support@twilightsmp.com",
+  "author": "zhaliejx",
   "description": "Combined React storefront and Rust/Axum payment API with persistent SQLite storage and Minecraft plugin delivery endpoints.",
   "features": null,
   "docker_images": {
@@ -32,15 +32,6 @@
     }
   },
   "variables": [
-    {
-      "name": "Primary Allocation Port",
-      "description": "Must match the server's primary allocated TCP port.",
-      "env_variable": "SERVER_PORT",
-      "default_value": "8080",
-      "user_viewable": true,
-      "user_editable": false,
-      "rules": "required|integer|min:1|max:65535"
-    },
     {
       "name": "Public Store URL",
       "description": "Public HTTPS origin, without a trailing slash. Example: https://store.example.com",

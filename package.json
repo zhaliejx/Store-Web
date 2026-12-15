@@ -1,0 +1,14 @@
+{
+  "name": "twilight-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "install:web": "npm --prefix web install --no-audit --no-fund",
+    "build": "npm --prefix web run build",
+    "start": "node server.mjs",
+    "start:prod": "npm run build && node server.mjs"
+  },
+  "dependencies": { "dotenv": "^16.4.7" }
+}

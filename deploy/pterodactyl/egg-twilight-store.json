@@ -35,7 +35,8 @@
       "default_value": "https://store.example.com",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|max:255"
+      "rules": "required|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "SQLite Database URL",
@@ -44,7 +45,8 @@
       "default_value": "sqlite:///home/container/twilight-store.db",
       "user_viewable": true,
       "user_editable": false,
-      "rules": "required|string|max:255"
+      "rules": "required|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "API Internal Port",
@@ -53,7 +55,8 @@
       "default_value": "8081",
       "user_viewable": false,
       "user_editable": false,
-      "rules": "required|integer|min:1024|max:65535"
+      "rules": "required|integer|min:1024|max:65535",
+      "field_type": "text"
     },
     {
       "name": "Initial Admin Username",
@@ -62,7 +65,8 @@
       "default_value": "Twilight",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|max:64"
+      "rules": "required|string|max:64",
+      "field_type": "text"
     },
     {
       "name": "Initial Admin Email",
@@ -71,7 +75,8 @@
       "default_value": "twilight@twilightsmp.com",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|email|max:255"
+      "rules": "required|email|max:255",
+      "field_type": "text"
     },
     {
       "name": "Initial Admin Password",
@@ -80,7 +85,8 @@
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|min:16|max:128"
+      "rules": "required|string|min:16|max:128",
+      "field_type": "text"
     },
     {
       "name": "Minecraft Plugin API Token",
@@ -89,7 +95,8 @@
       "default_value": "",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|min:32|max:255"
+      "rules": "required|string|min:32|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayMongo Secret Key",
@@ -98,7 +105,8 @@
       "default_value": "",
       "user_viewable": false,
       "user_editable": true,
-      "rules": "nullable|string|max:255"
+      "rules": "nullable|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayMongo Webhook Secret",
@@ -107,7 +115,8 @@
       "default_value": "",
       "user_viewable": false,
       "user_editable": true,
-      "rules": "nullable|string|max:255"
+      "rules": "nullable|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayPal Client ID",
@@ -116,7 +125,8 @@
       "default_value": "",
       "user_viewable": false,
       "user_editable": true,
-      "rules": "nullable|string|max:255"
+      "rules": "nullable|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayPal Client Secret",
@@ -125,7 +135,8 @@
       "default_value": "",
       "user_viewable": false,
       "user_editable": true,
-      "rules": "nullable|string|max:255"
+      "rules": "nullable|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayPal Webhook ID",
@@ -134,7 +145,8 @@
       "default_value": "",
       "user_viewable": false,
       "user_editable": true,
-      "rules": "nullable|string|max:255"
+      "rules": "nullable|string|max:255",
+      "field_type": "text"
     },
     {
       "name": "PayPal API Base URL",
@@ -143,7 +155,8 @@
       "default_value": "https://api-m.sandbox.paypal.com",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|url|max:255"
+      "rules": "required|url|max:255",
+      "field_type": "text"
     },
     {
       "name": "Rust Log Level",
@@ -152,7 +165,8 @@
       "default_value": "info",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|max:32"
+      "rules": "required|string|max:32",
+      "field_type": "text"
     }
   ]
 }

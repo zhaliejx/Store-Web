@@ -10,7 +10,7 @@ const initialProducts: Product[] = [
 ];
 const money = (n:number) => new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",maximumFractionDigits:2}).format(n);
 type CartLine = { product: Product; quantity: number };
-const logo = "https://raw.githubusercontent.com/zhaliejx/Store-Web/main/References/Twilight_logo2x.png";
+const logo = "/twilight-logo.png";
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
 const productImage = (category:string) => category === "Ranks" ? "https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=900&q=85" : category === "Currency" ? "https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?auto=format&fit=crop&w=900&q=85" : "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=900&q=85";
 

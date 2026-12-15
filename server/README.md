@@ -19,6 +19,7 @@ SQLite is created automatically and the initial demo catalog is seeded on first 
 - `PAYMONGO_SECRET_KEY`: PayMongo test/live secret key. Hosted Checkout v2 creates GCash (`gcash`) and Maya (`paymaya`) sessions.
 - `PAYMONGO_WEBHOOK_SECRET`: signing secret for the PayMongo webhook endpoint. Register `https://YOUR_API_HOST/api/webhooks/paymongo` and subscribe to `checkout_session.payment.paid`.
 - `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET`: PayPal REST app credentials. Use the sandbox base URL while testing.
+- `PAYPAL_WEBHOOK_ID`: the webhook ID shown in the PayPal REST app after registering the API webhook. Subscribe to `PAYMENT.CAPTURE.COMPLETED` and point it to `https://YOUR_API_HOST/api/webhooks/paypal`.
 - `PUBLIC_STORE_URL`: browser-facing storefront URL used for provider return URLs.
 - `WEB_ORIGIN`: exact browser origin allowed by CORS.
 

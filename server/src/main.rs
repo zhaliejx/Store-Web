@@ -23,7 +23,11 @@ struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_na
 #[derive(Deserialize)]
 struct CartItem { product_id: String, quantity: i64 }
 #[derive(Serialize)]
-struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }\n#[derive(Deserialize)]\nstruct PaypalCaptureRequest { order_id: String }\n#[derive(Deserialize)]\nstruct ProductInput { name: String, description: String, price: f64, category: String }
+struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }
+#[derive(Deserialize)]
+struct PaypalCaptureRequest { order_id: String }
+#[derive(Deserialize)]
+struct ProductInput { name: String, description: String, price: f64, category: String }
 #[derive(Serialize)]
 struct ApiError { error: String }
 
@@ -303,12 +307,14 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
             .bind(id).bind(name).bind(description).bind(price).bind(category).execute(&db).await?;
     }
     let config=Config{
-        paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),\n        paymongo_webhook_secret:env::var("PAYMONGO_WEBHOOK_SECRET").unwrap_or_default(),
+        paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),
+        paymongo_webhook_secret:env::var("PAYMONGO_WEBHOOK_SECRET").unwrap_or_default(),
         paypal_client_id:env::var("PAYPAL_CLIENT_ID").unwrap_or_default(),
         paypal_client_secret:env::var("PAYPAL_CLIENT_SECRET").unwrap_or_default(),
         paypal_base:env::var("PAYPAL_BASE_URL").unwrap_or_else(|_|"https://api-m.sandbox.paypal.com".into()),
         public_url:env::var("PUBLIC_STORE_URL").unwrap_or_else(|_|"http://localhost:5173".into()),
-        plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),\n        admin_token:env::var("ADMIN_API_TOKEN").unwrap_or_default(),
+        plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),
+        admin_token:env::var("ADMIN_API_TOKEN").unwrap_or_default(),
     };
     let origin=env::var("WEB_ORIGIN").unwrap_or_else(|_|"http://localhost:5173".into());
     let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION]);

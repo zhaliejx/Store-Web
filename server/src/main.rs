@@ -1,4 +1,4 @@
-use axum::{body::Bytes, extract::{Path, State}, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Bytes, extract::{Path, State}, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router, response::IntoResponse};
 use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ struct AppState { db: SqlitePool, http: Client, config: Arc<Config> }
 struct Config {
     paymongo_secret: String, paymongo_webhook_secret: String, paypal_client_id: String, paypal_client_secret: String,
     paypal_base: String, public_url: String, plugin_token: String, admin_token: String,
+    initial_user: String, initial_pass: String, initial_gmail: String,
 }
 #[derive(Serialize)]
 struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String }
@@ -26,6 +27,8 @@ struct CartItem { product_id: String, quantity: i64 }
 struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }
 #[derive(Deserialize)]
 struct PaypalCaptureRequest { order_id: String }
+#[derive(Deserialize)]
+struct AdminLogin { username: String, password: String }
 #[derive(Deserialize)]
 struct ProductInput { name: String, description: String, price: f64, category: String }
 #[derive(Serialize)]
@@ -46,14 +49,65 @@ async fn products(State(state): State<AppState>) -> Result<Json<Vec<Product>>, (
     }).collect()))
 }
 
-fn authorize_admin(state:&AppState,headers:&axum::http::HeaderMap)->bool {
-    let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
-    !state.config.admin_token.is_empty() && supplied==format!("Bearer {}",state.config.admin_token)
+
+fn cookie_value(headers:&axum::http::HeaderMap,name:&str)->Option<String>{
+    headers.get(header::COOKIE)?.to_str().ok()?.split(';').find_map(|part|{
+        let (key,value)=part.trim().split_once('=')?;
+        (key==name).then(||value.to_string())
+    })
+}
+
+async fn authorize_admin(state:&AppState,headers:&axum::http::HeaderMap)->bool {
+    if !state.config.admin_token.is_empty() {
+        let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
+        if supplied==format!("Bearer {}",state.config.admin_token){return true;}
+    }
+    let Some(token)=cookie_value(headers,"twilight_admin") else{return false;};
+    let digest=hex::encode(Sha256::digest(token.as_bytes()));
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM admin_sessions WHERE token_hash=? AND expires_at>?")
+        .bind(digest).bind(now).fetch_one(&state.db).await.unwrap_or(0)>0
+}
+
+async fn admin_login(State(state):State<AppState>,Json(input):Json<AdminLogin>)
+    -> Result<impl IntoResponse,(StatusCode,Json<ApiError>)> {
+    let username=input.username.trim();
+    let valid_user=username==state.config.initial_user || username==state.config.initial_gmail;
+    if !valid_user || input.password!=state.config.initial_pass {
+        return Err(fail(StatusCode::UNAUTHORIZED,"Invalid username or password"));
+    }
+    let token=Uuid::new_v4().simple().to_string();
+    let digest=hex::encode(Sha256::digest(token.as_bytes()));
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    sqlx::query("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)")
+        .bind(digest).bind(now+43200).execute(&state.db).await
+        .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    let mut headers=axum::http::HeaderMap::new();
+    headers.insert(header::SET_COOKIE,HeaderValue::from_str(&format!("twilight_admin={}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=43200",token))
+        .map_err(|_|fail(StatusCode::INTERNAL_SERVER_ERROR,"Could not create admin session"))?);
+    Ok((headers,Json(json!({"authenticated":true,"expires_in":43200}))))
+}
+
+async fn admin_session(State(state):State<AppState>,headers:axum::http::HeaderMap)
+    -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin session is not active"));}
+    Ok(Json(json!({"authenticated":true})))
+}
+
+async fn admin_logout(State(state):State<AppState>,headers:axum::http::HeaderMap)
+    -> Result<impl IntoResponse,(StatusCode,Json<ApiError>)> {
+    if let Some(token)=cookie_value(&headers,"twilight_admin"){
+        let digest=hex::encode(Sha256::digest(token.as_bytes()));
+        let _=sqlx::query("DELETE FROM admin_sessions WHERE token_hash=?").bind(digest).execute(&state.db).await;
+    }
+    let mut response_headers=axum::http::HeaderMap::new();
+    response_headers.insert(header::SET_COOKIE,HeaderValue::from_static("twilight_admin=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0"));
+    Ok((response_headers,Json(json!({"authenticated":false}))))
 }
 
 async fn admin_create_product(State(state):State<AppState>,headers:axum::http::HeaderMap,Json(input):Json<ProductInput>)
     -> Result<Json<Product>,(StatusCode,Json<ApiError>)> {
-    if !authorize_admin(&state,&headers){return Err(fail(StatusCode::UNAUTHORIZED,"Admin token is missing or invalid"));}
+    if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin login required"));}
     let name=input.name.trim();let category=input.category.trim();
     if name.is_empty()||name.len()>100||category.is_empty()||category.len()>40||input.description.len()>1000||
         !input.price.is_finite()||input.price<=0.0||input.price>1_000_000.0 {
@@ -315,11 +369,14 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         public_url:env::var("PUBLIC_STORE_URL").unwrap_or_else(|_|"http://localhost:5173".into()),
         plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),
         admin_token:env::var("ADMIN_API_TOKEN").unwrap_or_default(),
+        initial_user:env::var("INTIAL_USER").unwrap_or_else(|_|"Twilight".into()),
+        initial_pass:env::var("INITIAL_PASS").unwrap_or_else(|_|"Twilight".into()),
+        initial_gmail:env::var("INITIAL_GMAIL").unwrap_or_else(|_|"twilight@twilightsmp.com".into()),
     };
     let origin=env::var("WEB_ORIGIN").unwrap_or_else(|_|"http://localhost:5173".into());
-    let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION]);
+    let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION,header::COOKIE]).allow_credentials(true);
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
-    let app=Router::new().route("/health",get(health)).route("/api/products",get(products)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))
+    let app=Router::new().route("/health",get(health)).route("/api/admin/login",post(admin_login)).route("/api/admin/session",get(admin_session)).route("/api/admin/logout",post(admin_logout)).route("/api/products",get(products)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))
         .route("/api/checkout",post(checkout)).route("/api/checkout/paypal/capture",post(paypal_capture)).route("/api/webhooks/paymongo",post(paymongo_webhook))
         .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims)).route("/api/plugin/claims/:order_id/ack",post(plugin_ack))
         .with_state(state).layer(cors).layer(TraceLayer::new_for_http());

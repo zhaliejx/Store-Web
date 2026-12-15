@@ -16,13 +16,13 @@
   "startup": "node /opt/twilight-store/server.mjs",
   "config": {
     "files": "{}",
-    "startup": "{\"done\":\"[Twilight Store] Storefront listening on\"}",
+    "startup": "{\\"done\\":\\"[Twilight Store] Storefront listening on\\"}",
     "logs": "{}",
     "stop": "^C"
   },
   "scripts": {
     "installation": {
-      "script": "mkdir -p /mnt/server/data && echo 'Twilight Store data directory prepared.'",
+      "script": "echo 'Twilight Store installation complete.'",
       "container": "ghcr.io/pterodactyl/installers:debian",
       "entrypoint": "bash"
     }
@@ -39,9 +39,9 @@
     },
     {
       "name": "SQLite Database URL",
-      "description": "Keep the database in the persistent Pterodactyl server volume.",
+      "description": "Database file in the writable root of the persistent Pterodactyl server volume.",
       "env_variable": "DATABASE_URL",
-      "default_value": "sqlite:///home/container/data/twilight-store.db",
+      "default_value": "sqlite:///home/container/twilight-store.db",
       "user_viewable": true,
       "user_editable": false,
       "rules": "required|string|max:255"

@@ -8,27 +8,19 @@ This deployment runs the storefront and API in one Node.js process. It does not 
 - One public Pterodactyl allocation.
 - Persistent server working directory.
 
-## Install
+## Install and start
 
-Upload or clone the repository into the container working directory, then run:
-
-~~~sh
-npm install --no-audit --no-fund
-npm run install:web
-npm run build
-~~~
-
-Set the Pterodactyl startup command to:
+Upload or clone the repository into the container working directory. Copy .env.example to .env and configure the variables. Use this Pterodactyl startup command:
 
 ~~~sh
-node server.mjs
+npm install --no-audit --no-fund && npm start
 ~~~
 
-The process binds to 0.0.0.0 and reads PORT first, then SERVER_PORT.
+The root postinstall script installs the frontend dependencies. The start script builds the frontend and starts server.mjs. The process binds to 0.0.0.0 and reads PORT first, then SERVER_PORT.
 
 ## Environment
 
-Copy .env.example to .env. Configure PORT to the assigned primary allocation, DATABASE_URL=sqlite://twilight-store.db, PUBLIC_STORE_URL, INITIAL_USER, INITIAL_PASS, INITIAL_GMAIL, and PLUGIN_API_TOKEN. Add PayMongo and PayPal credentials when those providers are ready.
+Configure PORT to the assigned primary allocation, DATABASE_URL=sqlite://twilight-store.db, PUBLIC_STORE_URL, INITIAL_USER, INITIAL_PASS, INITIAL_GMAIL, and PLUGIN_API_TOKEN. Add PayMongo and PayPal credentials when those providers are ready.
 
 ## Minecraft plugin
 

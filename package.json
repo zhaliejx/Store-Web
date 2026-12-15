@@ -6,9 +6,10 @@
   "engines": { "node": ">=22.13.0" },
   "scripts": {
     "install:web": "npm --prefix web install --no-audit --no-fund",
+    "postinstall": "npm run install:web",
     "build": "npm --prefix web run build",
-    "start": "node server.mjs",
-    "start:prod": "npm run build && node server.mjs"
+    "start": "npm run build && node server.mjs",
+    "start:raw": "node server.mjs"
   },
   "dependencies": { "dotenv": "^16.4.7" }
 }

@@ -23,14 +23,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: web/package-lock.json
       - name: Check Node backend syntax
         run: node --check server.mjs
       - name: Install Node backend dependencies
         run: npm install --no-audit --no-fund
-      - name: Install frontend dependencies
-        run: npm run install:web
       - name: Build frontend
         run: npm run build
       - name: Smoke-test API and SQLite

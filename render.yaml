@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: twilight-store-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    disk:
+      name: twilight-store-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: DATABASE_URL
+        value: sqlite:///var/data/twilight-store.db
+      - key: WEB_ORIGIN
+        value: https://twilight-store-preview-98gjis.v2.appdeploy.ai
+      - key: PUBLIC_STORE_URL
+        value: https://twilight-store-preview-98gjis.v2.appdeploy.ai
+      - key: INITIAL_USER
+        value: Twilight
+      - key: INITIAL_GMAIL
+        value: twilight@twilightsmp.com
+      - key: INITIAL_PASS
+        sync: false
+      - key: PLUGIN_API_TOKEN
+        generateValue: true
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false
+      - key: PAYPAL_CLIENT_ID
+        sync: false
+      - key: PAYPAL_CLIENT_SECRET
+        sync: false
+      - key: PAYPAL_BASE_URL
+        value: https://api-m.sandbox.paypal.com

@@ -49,12 +49,12 @@
       "field_type": "text"
     },
     {
-      "name": "API Internal Port",
-      "description": "Private API listener; do not allocate or expose this port separately.",
+      "name": "API Port",
+      "description": "Allocate this port separately in Pterodactyl and set this value to that allocation. Rust API listens on 0.0.0.0 at this port.",
       "env_variable": "API_PORT",
       "default_value": "8081",
-      "user_viewable": false,
-      "user_editable": false,
+      "user_viewable": true,
+      "user_editable": true,
       "rules": "required|integer|min:1024|max:65535",
       "field_type": "text"
     },

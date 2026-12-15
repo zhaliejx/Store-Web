@@ -1,0 +1,6 @@
+name: TwilightStore
+version: 0.1.0
+main: org.twilight.store.TwilightStorePlugin
+api-version: '1.21'
+author: Twilight
+description: Connects a Paper server to the Twilight Store delivery API.

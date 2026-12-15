@@ -168,4 +168,4 @@
       "rules": "required|string|max:32"
     }
   ]
-}\n
+}

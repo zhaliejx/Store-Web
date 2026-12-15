@@ -1,9 +1,11 @@
-use axum::{extract::State, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Bytes, extract::{Path, State}, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::Sha256;
 use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
-use std::{env, net::SocketAddr, sync::Arc};
+use std::{collections::HashMap, env, net::SocketAddr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing::{error, info};
 use uuid::Uuid;
@@ -11,7 +13,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct AppState { db: SqlitePool, http: Client, config: Arc<Config> }
 struct Config {
-    paymongo_secret: String, paypal_client_id: String, paypal_client_secret: String,
+    paymongo_secret: String, paymongo_webhook_secret: String, paypal_client_id: String, paypal_client_secret: String,
     paypal_base: String, public_url: String, plugin_token: String,
 }
 #[derive(Serialize)]
@@ -21,7 +23,7 @@ struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_na
 #[derive(Deserialize)]
 struct CartItem { product_id: String, quantity: i64 }
 #[derive(Serialize)]
-struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }
+struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }\n#[derive(Deserialize)]\nstruct PaypalCaptureRequest { order_id: String }
 #[derive(Serialize)]
 struct ApiError { error: String }
 
@@ -135,14 +137,93 @@ async fn create_paypal_order(state:&AppState,order_id:&str,total:i64)->Result<(S
     Ok((url,reference))
 }
 
-// Provider webhooks must be verified before changing an order to paid.
-// These endpoints deliberately fail closed until provider-specific signing secrets
-// and signature validation are configured and tested.
-async fn paymongo_webhook() -> (StatusCode, Json<ApiError>) {
-    fail(StatusCode::NOT_IMPLEMENTED,"Webhook verification is not configured; no order was marked paid")
+async fn paymongo_webhook(State(state):State<AppState>,headers:axum::http::HeaderMap,body:Bytes)
+    -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    if state.config.paymongo_webhook_secret.is_empty(){return Err(fail(StatusCode::SERVICE_UNAVAILABLE,"PayMongo webhook secret is not configured"));}
+    let header_value=headers.get("paymongo-signature").and_then(|v|v.to_str().ok())
+        .ok_or_else(||fail(StatusCode::UNAUTHORIZED,"Missing PayMongo signature"))?;
+    let mut parts=HashMap::new();
+    for part in header_value.split(','){if let Some((k,v))=part.trim().split_once('='){parts.insert(k.trim(),v.trim());}}
+    let timestamp=parts.get("t").ok_or_else(||fail(StatusCode::UNAUTHORIZED,"Invalid signature header"))?;
+    let timestamp_num=timestamp.parse::<u64>().map_err(|_|fail(StatusCode::UNAUTHORIZED,"Invalid signature timestamp"))?;
+    let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    if now.abs_diff(timestamp_num)>300{return Err(fail(StatusCode::UNAUTHORIZED,"Webhook timestamp is outside the accepted window"));}
+    let payload:Value=serde_json::from_slice(&body).map_err(|_|fail(StatusCode::BAD_REQUEST,"Invalid webhook JSON"))?;
+    let live=payload["data"]["attributes"]["livemode"].as_bool().unwrap_or(false);
+    let signature=if live{parts.get("li")}else{parts.get("te")}
+        .ok_or_else(||fail(StatusCode::UNAUTHORIZED,"Missing mode-specific signature"))?;
+    let signed=format!("{}.{}",timestamp,String::from_utf8_lossy(&body));
+    let mut mac=Hmac::<Sha256>::new_from_slice(state.config.paymongo_webhook_secret.as_bytes())
+        .map_err(|_|fail(StatusCode::INTERNAL_SERVER_ERROR,"Invalid webhook secret"))?;
+    mac.update(signed.as_bytes());
+    let signature_bytes=hex::decode(signature).map_err(|_|fail(StatusCode::UNAUTHORIZED,"Malformed webhook signature"))?;
+    mac.verify_slice(&signature_bytes).map_err(|_|fail(StatusCode::UNAUTHORIZED,"PayMongo signature verification failed"))?;
+
+    let event_type=payload["data"]["attributes"]["type"].as_str()
+        .or(payload["data"]["type"].as_str()).unwrap_or("");
+    if event_type!="checkout_session.payment.paid"{return Ok(Json(json!({"received":true,"ignored":true})));}
+
+    let session=payload["data"]["attributes"]["data"].as_object()
+        .map(|_|&payload["data"]["attributes"]["data"])
+        .or_else(||payload["data"]["data"].as_object().map(|_|&payload["data"]["data"]))
+        .ok_or_else(||fail(StatusCode::BAD_REQUEST,"Checkout session resource missing"))?;
+    let order_id=session["attributes"]["reference_number"].as_str()
+        .ok_or_else(||fail(StatusCode::BAD_REQUEST,"Order reference missing"))?;
+    let session_id=session["id"].as_str().unwrap_or("");
+    let payment_paid=session["attributes"]["payments"].as_array()
+        .map(|payments|payments.iter().any(|p|p["status"]=="paid")).unwrap_or(false);
+    if !payment_paid{return Ok(Json(json!({"received":true,"paid":false})));}
+
+    let updated=sqlx::query("UPDATE orders SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND provider_reference=? AND status='pending' AND payment_method IN ('gcash','maya')")
+        .bind(order_id).bind(session_id).execute(&state.db).await
+        .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    if updated.rows_affected()==0 {
+        let exists=sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM orders WHERE id=? AND status='paid'")
+            .bind(order_id).fetch_one(&state.db).await.unwrap_or(0);
+        if exists==0{return Err(fail(StatusCode::CONFLICT,"Order reference or checkout session did not match"));}
+    }
+    Ok(Json(json!({"received":true,"paid":true})))
 }
+
+async fn paypal_capture(State(state):State<AppState>,Json(input):Json<PaypalCaptureRequest>)
+    -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    let row=sqlx::query_as::<_,(String,String,i64)>("SELECT status,provider_reference,total_minor FROM orders WHERE id=? AND payment_method='paypal'")
+        .bind(&input.order_id).fetch_optional(&state.db).await
+        .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+        .ok_or_else(||fail(StatusCode::NOT_FOUND,"PayPal order not found"))?;
+    if row.0=="paid"{return Ok(Json(json!({"paid":true,"order_id":input.order_id})));}
+    let paypal_id=row.1;
+    if paypal_id.is_empty()||state.config.paypal_client_id.is_empty()||state.config.paypal_client_secret.is_empty(){
+        return Err(fail(StatusCode::SERVICE_UNAVAILABLE,"PayPal is not configured"));
+    }
+    let base=state.config.paypal_base.trim_end_matches('/');
+    let token_response=state.http.post(format!("{base}/v1/oauth2/token"))
+        .basic_auth(&state.config.paypal_client_id,Some(&state.config.paypal_client_secret))
+        .form(&[("grant_type","client_credentials")]).send().await
+        .map_err(|e|fail(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let token_status=token_response.status();let token_data:Value=token_response.json().await
+        .map_err(|e|fail(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !token_status.is_success(){return Err(fail(StatusCode::BAD_GATEWAY,"PayPal authentication failed"));}
+    let token=token_data["access_token"].as_str().ok_or_else(||fail(StatusCode::BAD_GATEWAY,"PayPal access token missing"))?;
+    let response=state.http.post(format!("{base}/v2/checkout/orders/{paypal_id}/capture"))
+        .bearer_auth(token).json(&json!({})).send().await
+        .map_err(|e|fail(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let status=response.status();let data:Value=response.json().await.map_err(|e|fail(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !status.is_success() && data["status"]!="COMPLETED"{return Err(fail(StatusCode::BAD_GATEWAY,"PayPal capture was not completed"));}
+    if data["status"]!="COMPLETED"{return Err(fail(StatusCode::PAYMENT_REQUIRED,"PayPal has not completed this payment"));}
+    let capture=&data["purchase_units"][0]["payments"]["captures"][0];
+    let amount=capture["amount"]["value"].as_str().unwrap_or("");
+    let currency=capture["amount"]["currency_code"].as_str().unwrap_or("");
+    let expected=format!("{:.2}",row.2 as f64/100.0);
+    if currency!="PHP"||amount!=expected{return Err(fail(StatusCode::CONFLICT,"Captured amount does not match the order total"));}
+    sqlx::query("UPDATE orders SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'")
+        .bind(&input.order_id).execute(&state.db).await
+        .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(json!({"paid":true,"order_id":input.order_id})))
+}
+
 async fn paypal_webhook() -> (StatusCode, Json<ApiError>) {
-    fail(StatusCode::NOT_IMPLEMENTED,"PayPal webhook verification is not configured; no order was marked paid")
+    fail(StatusCode::NOT_IMPLEMENTED,"Configure PayPal webhook signature verification before enabling PayPal webhook events")
 }
 
 async fn plugin_claims(State(state):State<AppState>,headers:axum::http::HeaderMap)->Result<Json<Vec<Value>>,(StatusCode,Json<ApiError>)>{
@@ -172,7 +253,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
             .bind(id).bind(name).bind(description).bind(price).bind(category).execute(&db).await?;
     }
     let config=Config{
-        paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),
+        paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),\n        paymongo_webhook_secret:env::var("PAYMONGO_WEBHOOK_SECRET").unwrap_or_default(),
         paypal_client_id:env::var("PAYPAL_CLIENT_ID").unwrap_or_default(),
         paypal_client_secret:env::var("PAYPAL_CLIENT_SECRET").unwrap_or_default(),
         paypal_base:env::var("PAYPAL_BASE_URL").unwrap_or_else(|_|"https://api-m.sandbox.paypal.com".into()),
@@ -183,7 +264,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION]);
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
     let app=Router::new().route("/health",get(health)).route("/api/products",get(products))
-        .route("/api/checkout",post(checkout)).route("/api/webhooks/paymongo",post(paymongo_webhook))
+        .route("/api/checkout",post(checkout)).route("/api/checkout/paypal/capture",post(paypal_capture)).route("/api/webhooks/paymongo",post(paymongo_webhook))
         .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims))
         .with_state(state).layer(cors).layer(TraceLayer::new_for_http());
     let addr=SocketAddr::from(([0,0,0,0],env::var("PORT").ok().and_then(|v|v.parse().ok()).unwrap_or(8080)));

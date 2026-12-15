@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, ChevronDown, CircleUserRound, CreditCard, Menu, Minus, Package, Plus, Search, Settings, ShoppingBag, Store, X } from "lucide-react";
+import { ArrowRight, Check, CircleUserRound, CreditCard, Menu, Minus, Package, Plus, Search, Settings, ShoppingBag, Store, X } from "lucide-react";
 
 type Product = { id: string; name: string; description: string; price: number; category: string; image: string; featured?: boolean };
 const initialProducts: Product[] = [

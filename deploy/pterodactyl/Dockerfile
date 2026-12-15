@@ -19,10 +19,9 @@ FROM node:22-bookworm-slim
 ENV NODE_ENV=production \
     API_PORT=8081 \
     SERVER_PORT=8080 \
-    DATABASE_URL=sqlite:///home/container/data/twilight-store.db \
+    DATABASE_URL=sqlite:///home/container/twilight-store.db \
     RUST_LOG=info
 WORKDIR /opt/twilight-store
-RUN mkdir -p /home/container/data && chown -R node:node /home/container
 COPY --from=api-builder /src/server/target/release/twilight-store-api /usr/local/bin/twilight-store-api
 COPY --from=web-builder /src/web/dist ./web/dist
 COPY deploy/pterodactyl/server.mjs ./server.mjs

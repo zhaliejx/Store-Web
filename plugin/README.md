@@ -17,3 +17,10 @@ delivery-products:
 ```
 
 Use only commands you trust. Test with a non-production server and PayMongo/PayPal sandbox credentials before enabling real purchases.
+
+
+## Download
+
+The compiled plugin JAR is published as the `twilight-store-plugin` artifact by the **Build Twilight Store Plugin** GitHub Actions workflow. Open the workflow's latest successful run, download the artifact ZIP, and extract the JAR inside it.
+
+Install the JAR in the Paper server's `plugins/` directory, restart the server, then edit `plugins/TwilightStore/config.yml` with the store API URL, shared API token, and delivery command mappings. Do not share the API token publicly.

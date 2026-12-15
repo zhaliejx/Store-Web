@@ -245,6 +245,10 @@ export default function App() {
         { method: 'DELETE', credentials: 'include' }
       );
       const data = await response.json();
+      if (response.status === 401) {
+        setAdminAuthenticated(false);
+        throw new Error('Your admin session has expired. Sign in again before removing products.');
+      }
       if (!response.ok)
         throw new Error(data.error || 'Could not remove product');
       setProducts(items => items.filter(p => p.id !== id));
@@ -320,7 +324,7 @@ export default function App() {
             </div>
             <div className="hero-art">
               <div className="hero-orbit orbit-one" />
-              <div className="hero-orbit orbit-two" />              <div className="hero-glow" />              <div className="voxel-cube" aria-hidden="true"><span /></div>
+              <div className="hero-orbit orbit-two" />              <div className="hero-glow" />              <Store size={132} strokeWidth={0.8} aria-hidden="true" />
             </div>
             <div className="hero-index">
               01 <span /> 04

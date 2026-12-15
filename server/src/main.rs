@@ -1,4 +1,4 @@
-use axum::{body::Bytes, extract::{Path, State}, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router, response::IntoResponse};
+use axum::{body::Bytes, extract::{Path, State, DefaultBodyLimit}, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router, response::IntoResponse};
 use hmac::{Hmac, Mac};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ struct Config {
     initial_user: String, initial_pass: String, initial_gmail: String,
 }
 #[derive(Serialize)]
-struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String }
+struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String, image: Option<String> }
 #[derive(Deserialize)]
 struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_name: String }
 #[derive(Deserialize)]
@@ -30,7 +30,11 @@ struct PaypalCaptureRequest { order_id: String }
 #[derive(Deserialize)]
 struct AdminLogin { username: String, password: String }
 #[derive(Deserialize)]
-struct ProductInput { name: String, description: String, price: f64, category: String }
+struct ProductInput { name: String, description: String, price: f64, category: String, image: Option<String> }
+#[derive(Deserialize)]
+struct ImageInput { image: String }
+#[derive(Deserialize)]
+struct BrandingInput { logo: String }
 #[derive(Serialize)]
 struct ApiError { error: String }
 
@@ -41,11 +45,11 @@ fn fail(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<Api
 async fn health() -> Json<Value> { Json(json!({"status":"ok","service":"twilight-store-api"})) }
 
 async fn products(State(state): State<AppState>) -> Result<Json<Vec<Product>>, (StatusCode, Json<ApiError>)> {
-    let rows = sqlx::query_as::<_, (String,String,String,i64,String,String)>(
-        "SELECT id,name,description,price_minor,currency,category FROM products WHERE active=1 ORDER BY created_at DESC"
+    let rows = sqlx::query_as::<_, (String,String,String,i64,String,String,Option<String>)>(
+        "SELECT id,name,description,price_minor,currency,category,image FROM products WHERE active=1 ORDER BY created_at DESC"
     ).fetch_all(&state.db).await.map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
-    Ok(Json(rows.into_iter().map(|(id,name,description,minor,currency,category)| Product {
-        id,name,description,price:minor as f64/100.0,currency,category
+    Ok(Json(rows.into_iter().map(|(id,name,description,minor,currency,category,image)| Product {
+        id,name,description,price:minor as f64/100.0,currency,category,image
     }).collect()))
 }
 
@@ -109,6 +113,32 @@ async fn admin_logout(State(state):State<AppState>,headers:axum::http::HeaderMap
     Ok((response_headers,Json(json!({"authenticated":false}))))
 }
 
+
+async fn branding(State(state):State<AppState>) -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    let logo=sqlx::query_scalar::<_,String>("SELECT value FROM store_settings WHERE key='store_logo'")
+        .fetch_optional(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?.unwrap_or_default();
+    Ok(Json(json!({"logo":logo})))
+}
+async fn admin_branding(State(state):State<AppState>,headers:axum::http::HeaderMap,Json(input):Json<BrandingInput>) -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin login required"));}
+    if !input.logo.is_empty() && (!["data:image/png;base64,","data:image/jpeg;base64,","data:image/webp;base64,","data:image/gif;base64,"].iter().any(|p|input.logo.starts_with(p)) || input.logo.len()>3_600_000) {
+        return Err(fail(StatusCode::BAD_REQUEST,"Use a PNG, JPG, WebP, or GIF image no larger than 2.5 MB."));
+    }
+    sqlx::query("INSERT INTO store_settings(key,value) VALUES('store_logo',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .bind(&input.logo).execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(json!({"logo":input.logo})))
+}
+async fn admin_product_image(State(state):State<AppState>,Path(id):Path<String>,headers:axum::http::HeaderMap,Json(input):Json<ImageInput>) -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin login required"));}
+    if !["data:image/png;base64,","data:image/jpeg;base64,","data:image/webp;base64,","data:image/gif;base64,"].iter().any(|p|input.image.starts_with(p)) || input.image.len()>3_600_000 {
+        return Err(fail(StatusCode::BAD_REQUEST,"Use a PNG, JPG, WebP, or GIF image no larger than 2.5 MB."));
+    }
+    let result=sqlx::query("UPDATE products SET image=? WHERE id=? AND active=1").bind(&input.image).bind(id)
+        .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    if result.rows_affected()==0{return Err(fail(StatusCode::NOT_FOUND,"Product not found"));}
+    Ok(Json(json!({"image":input.image})))
+}
+
 async fn admin_create_product(State(state):State<AppState>,headers:axum::http::HeaderMap,Json(input):Json<ProductInput>)
     -> Result<Json<Product>,(StatusCode,Json<ApiError>)> {
     if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin login required"));}
@@ -119,10 +149,10 @@ async fn admin_create_product(State(state):State<AppState>,headers:axum::http::H
     }
     let id=format!("tw-{}",Uuid::new_v4().simple());
     let minor=(input.price*100.0).round() as i64;
-    sqlx::query("INSERT INTO products(id,name,description,price_minor,currency,category) VALUES(?,?,?,?,'PHP',?)")
-        .bind(&id).bind(name).bind(input.description.trim()).bind(minor).bind(category)
+    sqlx::query("INSERT INTO products(id,name,description,price_minor,currency,category,image) VALUES(?,?,?,?,'PHP',?,?)")
+        .bind(&id).bind(name).bind(input.description.trim()).bind(minor).bind(category).bind(&input.image)
         .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
-    Ok(Json(Product{id,name:name.into(),description:input.description.trim().into(),price:minor as f64/100.0,currency:"PHP".into(),category:category.into()}))
+    Ok(Json(Product{id,name:name.into(),description:input.description.trim().into(),price:minor as f64/100.0,currency:"PHP".into(),category:category.into(),image:input.image}))
 }
 
 async fn admin_delete_product(State(state):State<AppState>,Path(id):Path<String>,headers:axum::http::HeaderMap)
@@ -461,10 +491,10 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let origin=env::var("WEB_ORIGIN").ok().filter(|value|!value.trim().is_empty()).or_else(||env::var("PUBLIC_STORE_URL").ok()).unwrap_or_else(||"http://localhost:5173".into());
     let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION,header::COOKIE]).allow_credentials(true);
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
-    let app=Router::new().route("/health",get(health)).route("/api/admin/login",post(admin_login)).route("/api/admin/session",get(admin_session)).route("/api/admin/logout",post(admin_logout)).route("/api/products",get(products)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))
+    let app=Router::new().route("/health",get(health)).route("/api/admin/login",post(admin_login)).route("/api/admin/session",get(admin_session)).route("/api/admin/logout",post(admin_logout)).route("/api/products",get(products)).route("/api/branding",get(branding)).route("/api/admin/branding",post(admin_branding)).route("/api/admin/products/:id/image",axum::routing::put(admin_product_image)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))
         .route("/api/checkout",post(checkout)).route("/api/checkout/paypal/capture",post(paypal_capture)).route("/api/webhooks/paymongo",post(paymongo_webhook))
         .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims)).route("/api/plugin/claims/:order_id/ack",post(plugin_ack))
-        .with_state(state).layer(cors).layer(TraceLayer::new_for_http());
+        .with_state(state).layer(DefaultBodyLimit::max(4 * 1024 * 1024)).layer(cors).layer(TraceLayer::new_for_http());
     let addr=SocketAddr::from(([0,0,0,0],env::var("PORT").ok().and_then(|v|v.parse().ok()).unwrap_or(8080)));
     info!("Twilight Store API listening on {addr}");
     let listener=tokio::net::TcpListener::bind(addr).await?;

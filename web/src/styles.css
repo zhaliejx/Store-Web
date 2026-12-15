@@ -13,3 +13,6 @@
 .eyebrow{font-size:9px;letter-spacing:.08em;}
 .brand{letter-spacing:.08em;}
 .primary-btn{font-size:10px;letter-spacing:.02em;}
+
+/* Store image management */
+.store-logo{width:39px;height:39px;object-fit:contain;border-radius:7px}.branding-editor{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:22px}.branding-editor>img,.branding-placeholder{width:76px;height:76px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#0b1d29;padding:8px}.branding-placeholder{display:grid;place-items:center;color:var(--gold)}.branding-editor input[type=file],.image-replace input[type=file]{display:none}.branding-editor label,.image-replace{cursor:pointer}.branding-editor .secondary-btn{width:auto}.branding-editor>span{color:var(--muted);font-size:11px}.product-image-field{grid-column:1/-1;color:var(--muted);font-size:11px}.product-image-field input{display:block;margin-top:8px;color:var(--muted)}.upload-preview{width:88px;height:88px;object-fit:cover;border:1px solid var(--line);border-radius:5px}.image-replace{font-size:10px;color:var(--gold);white-space:nowrap}.image-replace:hover{text-decoration:underline}

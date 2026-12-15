@@ -41,6 +41,10 @@ const productImage = (category: string) =>
 
 export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [storeLogo, setStoreLogo] = useState('');
+  const [logoSaving, setLogoSaving] = useState(false);
+  const [newImage, setNewImage] = useState('');
+  const [imageSaving, setImageSaving] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [page, setPage] = useState<'store' | 'admin'>(window.location.pathname.split(String.fromCharCode(47)).filter(Boolean).slice(-2).join('-') === 'secret-admin' ? 'admin' : 'store');
   const [category, setCategory] = useState('All');
@@ -72,6 +76,7 @@ export default function App() {
   }, [page]);
   useEffect(() => {
     if (!API_URL) return;
+    fetch(`${API_URL}/api/branding`).then(r => r.ok ? r.json() : null).then(data => { if (data?.logo) setStoreLogo(data.logo); }).catch(() => {});
     setProductsLoading(true);
     fetch(`${API_URL}/api/products`)
       .then(r => {
@@ -86,9 +91,10 @@ export default function App() {
             description: string;
             price: number;
             category: string;
+            image?: string | null;
           }>
         ) => {
-          setProducts(rows.map(p => ({ ...p, image: productImage(p.category) })));
+          setProducts(rows.map(p => ({ ...p, image: p.image || productImage(p.category) })));
           setApiAvailable(true);
         }
       )
@@ -216,6 +222,44 @@ export default function App() {
     setAdminAuthenticated(false);
     window.location.assign('.');
   }
+
+  function readImage(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) { reject(new Error('Use PNG, JPG, WebP, or GIF images.')); return; }
+      if (file.size > 2.5 * 1024 * 1024) { reject(new Error('Image must be 2.5 MB or smaller.')); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read image.'));
+      reader.readAsDataURL(file);
+    });
+  }
+  async function saveStoreLogo(file?: File) {
+    if (!file) return;
+    setLogoSaving(true);
+    try {
+      const logo = await readImage(file);
+      const response = await fetch(`${API_URL}/api/admin/branding`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ logo }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save store icon');
+      setStoreLogo(data.logo); setNotice('Store icon updated.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Image upload failed'); }
+    finally { setLogoSaving(false); }
+  }
+  async function saveProductImage(id: string, file?: File) {
+    if (!file) return;
+    setImageSaving(true);
+    try {
+      const image = await readImage(file);
+      const response = await fetch(`${API_URL}/api/admin/products/${encodeURIComponent(id)}/image`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save product image');
+      setProducts(items => items.map(p => p.id === id ? { ...p, image: data.image } : p));
+      setCart(items => items.map(line => line.product.id === id ? { ...line, product: { ...line.product, image: data.image } } : line));
+      setNotice('Product image updated.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Image upload failed'); }
+    finally { setImageSaving(false); }
+  }
+
   async function addProduct(event: { preventDefault: () => void }) {
     event.preventDefault();
     if (!newName.trim() || !newDescription.trim() || !newCategory.trim() || !Number.isFinite(Number(newPrice)) || Number(newPrice) <= 0) {
@@ -227,12 +271,12 @@ export default function App() {
       const response = await fetch(`${API_URL}/api/admin/products`, {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newName.trim(), description: newDescription.trim(), price: Number(newPrice), category: newCategory.trim() }),
+        body: JSON.stringify({ name: newName.trim(), description: newDescription.trim(), price: Number(newPrice), category: newCategory.trim(), image: newImage || null }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not save product');
-      setProducts(items => [...items, { ...data, image: productImage(data.category) }]);
-      setNewName(''); setNewDescription(''); setNewPrice('99'); setNewCategory('Items');
+      setProducts(items => [...items, { ...data, image: data.image || productImage(data.category) }]);
+      setNewName(''); setNewDescription(''); setNewPrice('99'); setNewCategory('Items'); setNewImage('');
       setNotice('Product saved to the store.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Product save failed');
@@ -271,7 +315,7 @@ export default function App() {
           <Menu size={19} />
         </button>
         <button className="brand" onClick={() => setPage('store')}>
-          <Store size={24} />
+          {storeLogo ? <img className="store-logo" src={storeLogo} alt="Twilight Store icon" /> : <Store size={24} />}
           <span>
             TWILIGHT<span className="brand-sub">OFFICIAL STORE</span>
           </span>
@@ -456,6 +500,7 @@ export default function App() {
               <label>Price (PHP)<input value={newPrice} onChange={e => setNewPrice(e.target.value)} type="number" min="1" step="0.01" placeholder="249.00" required /></label>
               <label>Category<select value={newCategory} onChange={e => setNewCategory(e.target.value)}><option>Ranks</option><option>Currency</option><option>Items</option><option>Cosmetics</option><option>Bundles</option></select></label>
               <label className="product-description-field">Description<textarea value={newDescription} onChange={e => setNewDescription(e.target.value)} placeholder="Describe what the customer receives…" rows={3} maxLength={1000} required /></label>
+              <label className="product-image-field">Product image (optional · max 2.5 MB)<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={async e => { try { setNewImage(e.target.files?.[0] ? await readImage(e.target.files[0]) : ''); } catch (error) { setNotice(error instanceof Error ? error.message : 'Image upload failed'); e.target.value = ''; } }} /></label>{newImage && <img className="upload-preview" src={newImage} alt="Product preview" />}
               <button className="primary-btn" disabled={savingProduct} type="submit">{savingProduct ? 'Saving…' : 'Create product'} <Plus size={15} /></button>
             </form>
             <div className="admin-list">
@@ -468,6 +513,7 @@ export default function App() {
                       {p.category} · {p.id}
                     </span>
                   </div>
+                  <label className="image-replace">Change image<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={imageSaving} onChange={e => { saveProductImage(p.id, e.target.files?.[0]); e.target.value = ''; }} /></label>
                   <b>{money(p.price)}</b>
                   <button
                     className="icon-btn danger"                    onClick={() => deleteProduct(p.id)}
@@ -477,6 +523,16 @@ export default function App() {
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+
+          <div className="admin-panel">
+            <div className="panel-heading"><div><h2>Store identity</h2><p>Manage the icon shown in the storefront header.</p></div><Store size={20} /></div>
+            <div className="branding-editor">
+              {storeLogo ? <img src={storeLogo} alt="Current store icon" /> : <div className="branding-placeholder"><Store size={30} /></div>}
+              <label className="secondary-btn">{logoSaving ? 'Uploading…' : storeLogo ? 'Replace store icon' : 'Upload store icon'}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={logoSaving} onChange={e => { saveStoreLogo(e.target.files?.[0]); e.target.value = ''; }} /></label>
+              {storeLogo && <button className="secondary-btn" onClick={async () => { const response = await fetch(`${API_URL}/api/admin/branding`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ logo: '' }) }); if (response.ok) { setStoreLogo(''); setNotice('Store icon removed.'); } }}>Remove icon</button>}
+              <span>PNG, JPG, WebP, or GIF · max 2.5 MB</span>
             </div>
           </div>
           <div className="admin-panel">

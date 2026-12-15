@@ -1,0 +1,6 @@
+ALTER TABLE products ADD COLUMN image TEXT;
+
+CREATE TABLE IF NOT EXISTS store_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT ''
+);

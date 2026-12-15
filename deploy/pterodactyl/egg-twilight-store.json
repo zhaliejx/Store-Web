@@ -42,9 +42,9 @@
       "name": "SQLite Database URL",
       "description": "Database file in the writable root of the persistent Pterodactyl server volume.",
       "env_variable": "DATABASE_URL",
-      "default_value": "sqlite:///home/container/twilight-store.db",
+      "default_value": "sqlite://twilight-store.db",
       "user_viewable": true,
-      "user_editable": false,
+      "user_editable": true,
       "rules": "required|string|max:255",
       "field_type": "text"
     },

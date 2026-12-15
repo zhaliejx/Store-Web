@@ -4,6 +4,9 @@ server/target/
 server/*.db
 server/*.db-shm
 server/*.db-wal
+*.db
+*.db-shm
+*.db-wal
 plugin/.gradle/
 plugin/build/
 *.log

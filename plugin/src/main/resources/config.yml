@@ -3,7 +3,7 @@ api-url: "http://127.0.0.1:8080"
 # Must match PLUGIN_API_TOKEN on the backend. Keep this secret.
 api-token: ""
 poll-interval-seconds: 20
-# Commands executed as console after a paid order is received.
+# Map store product IDs to console commands. Commands execute only after a verified paid order.
 # Available placeholders: {player}, {order_id}, {product_id}, {quantity}
-delivery-commands:
-  - "give {player} diamond {quantity}"
+# Configure these to match your server's permissions and installed plugins.
+delivery-products: {}

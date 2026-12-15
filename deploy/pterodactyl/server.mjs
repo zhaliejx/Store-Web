@@ -10,11 +10,12 @@ const distRoot = path.join(webRoot, "dist");
 const apiPort = Number.parseInt(process.env.API_PORT || "8081", 10);
 const publicPort = Number.parseInt(process.env.SERVER_PORT || process.env.PORT || "8080", 10);
 const host = "0.0.0.0";
+const databaseUrl = process.env.DATABASE_URL || "sqlite:///home/container/twilight-store.db";
 const api = spawn("/usr/local/bin/twilight-store-api", [], {
   env: {
     ...process.env,
     PORT: String(apiPort),
-    DATABASE_URL: process.env.DATABASE_URL || "sqlite:///home/container/data/twilight-store.db",
+    DATABASE_URL: databaseUrl,
     PUBLIC_STORE_URL: process.env.PUBLIC_STORE_URL || "http://localhost:" + publicPort,
   },
   stdio: "inherit",
@@ -82,7 +83,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const relative = pathname.replace(/^\/+/, "");
+  const relative = pathname.replace(/^\\/+/, "");
   let requested = path.resolve(distRoot, relative || "index.html");
   if (requested !== distRoot && !requested.startsWith(distRoot + path.sep)) {
     res.writeHead(403).end("Forbidden");
@@ -106,6 +107,7 @@ const server = http.createServer((req, res) => {
 server.listen(publicPort, host, () => {
   console.log(`[Twilight Store] Storefront listening on ${host}:${publicPort}`);
   console.log(`[Twilight Store] API proxy target: 127.0.0.1:${apiPort}`);
+  console.log(`[Twilight Store] SQLite database: ${databaseUrl}`);
 });
 
 function shutdown(signal) {

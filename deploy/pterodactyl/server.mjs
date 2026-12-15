@@ -83,7 +83,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const relative = pathname.replace(/^\\/+/, "");
+  const relative = pathname.replace(/^\/+/, "");
   let requested = path.resolve(distRoot, relative || "index.html");
   if (requested !== distRoot && !requested.startsWith(distRoot + path.sep)) {
     res.writeHead(403).end("Forbidden");

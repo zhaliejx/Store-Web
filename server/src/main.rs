@@ -14,7 +14,7 @@ use uuid::Uuid;
 struct AppState { db: SqlitePool, http: Client, config: Arc<Config> }
 struct Config {
     paymongo_secret: String, paymongo_webhook_secret: String, paypal_client_id: String, paypal_client_secret: String,
-    paypal_base: String, public_url: String, plugin_token: String,
+    paypal_base: String, public_url: String, plugin_token: String, admin_token: String,
 }
 #[derive(Serialize)]
 struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String }
@@ -23,7 +23,7 @@ struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_na
 #[derive(Deserialize)]
 struct CartItem { product_id: String, quantity: i64 }
 #[derive(Serialize)]
-struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }\n#[derive(Deserialize)]\nstruct PaypalCaptureRequest { order_id: String }
+struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }\n#[derive(Deserialize)]\nstruct PaypalCaptureRequest { order_id: String }\n#[derive(Deserialize)]\nstruct ProductInput { name: String, description: String, price: f64, category: String }
 #[derive(Serialize)]
 struct ApiError { error: String }
 
@@ -40,6 +40,36 @@ async fn products(State(state): State<AppState>) -> Result<Json<Vec<Product>>, (
     Ok(Json(rows.into_iter().map(|(id,name,description,minor,currency,category)| Product {
         id,name,description,price:minor as f64/100.0,currency,category
     }).collect()))
+}
+
+fn authorize_admin(state:&AppState,headers:&axum::http::HeaderMap)->bool {
+    let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
+    !state.config.admin_token.is_empty() && supplied==format!("Bearer {}",state.config.admin_token)
+}
+
+async fn admin_create_product(State(state):State<AppState>,headers:axum::http::HeaderMap,Json(input):Json<ProductInput>)
+    -> Result<Json<Product>,(StatusCode,Json<ApiError>)> {
+    if !authorize_admin(&state,&headers){return Err(fail(StatusCode::UNAUTHORIZED,"Admin token is missing or invalid"));}
+    let name=input.name.trim();let category=input.category.trim();
+    if name.is_empty()||name.len()>100||category.is_empty()||category.len()>40||input.description.len()>1000||
+        !input.price.is_finite()||input.price<=0.0||input.price>1_000_000.0 {
+        return Err(fail(StatusCode::BAD_REQUEST,"Invalid product fields"));
+    }
+    let id=format!("tw-{}",Uuid::new_v4().simple());
+    let minor=(input.price*100.0).round() as i64;
+    sqlx::query("INSERT INTO products(id,name,description,price_minor,currency,category) VALUES(?,?,?,?,'PHP',?)")
+        .bind(&id).bind(name).bind(input.description.trim()).bind(minor).bind(category)
+        .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(Product{id,name:name.into(),description:input.description.trim().into(),price:minor as f64/100.0,currency:"PHP".into(),category:category.into()}))
+}
+
+async fn admin_delete_product(State(state):State<AppState>,Path(id):Path<String>,headers:axum::http::HeaderMap)
+    -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    if !authorize_admin(&state,&headers){return Err(fail(StatusCode::UNAUTHORIZED,"Admin token is missing or invalid"));}
+    let result=sqlx::query("UPDATE products SET active=0 WHERE id=? AND active=1").bind(id)
+        .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    if result.rows_affected()==0{return Err(fail(StatusCode::NOT_FOUND,"Product not found"));}
+    Ok(Json(json!({"deleted":true})))
 }
 
 async fn checkout(State(state): State<AppState>, Json(input): Json<CheckoutRequest>)
@@ -268,12 +298,12 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         paypal_client_secret:env::var("PAYPAL_CLIENT_SECRET").unwrap_or_default(),
         paypal_base:env::var("PAYPAL_BASE_URL").unwrap_or_else(|_|"https://api-m.sandbox.paypal.com".into()),
         public_url:env::var("PUBLIC_STORE_URL").unwrap_or_else(|_|"http://localhost:5173".into()),
-        plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),
+        plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),\n        admin_token:env::var("ADMIN_API_TOKEN").unwrap_or_default(),
     };
     let origin=env::var("WEB_ORIGIN").unwrap_or_else(|_|"http://localhost:5173".into());
     let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION]);
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
-    let app=Router::new().route("/health",get(health)).route("/api/products",get(products))
+    let app=Router::new().route("/health",get(health)).route("/api/products",get(products)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))
         .route("/api/checkout",post(checkout)).route("/api/checkout/paypal/capture",post(paypal_capture)).route("/api/webhooks/paymongo",post(paymongo_webhook))
         .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims)).route("/api/plugin/claims/:order_id/ack",post(plugin_ack))
         .with_state(state).layer(cors).layer(TraceLayer::new_for_http());

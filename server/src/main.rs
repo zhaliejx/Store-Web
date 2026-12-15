@@ -162,6 +162,15 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let database_url=env::var("DATABASE_URL").unwrap_or_else(|_|"sqlite://twilight-store.db".into());
     let db=SqlitePoolOptions::new().max_connections(5).connect(&database_url).await?;
     sqlx::migrate!("./migrations").run(&db).await?;
+    for (id,name,description,price,category) in [
+        ("tw-001","Twilight Premium","A premium membership with exclusive server perks.",24900_i64,"Ranks"),
+        ("tw-002","Celestial Rank","Stand out with additional privileges and cosmetics.",49900_i64,"Ranks"),
+        ("tw-003","2,500 Credits","A balance top-up for the in-game store.",9900_i64,"Currency"),
+        ("tw-004","Mystery Crate","A curated collection of rare in-game rewards.",14900_i64,"Items"),
+    ] {
+        sqlx::query("INSERT OR IGNORE INTO products(id,name,description,price_minor,currency,category) VALUES(?,?,?,?, 'PHP', ?)")
+            .bind(id).bind(name).bind(description).bind(price).bind(category).execute(&db).await?;
+    }
     let config=Config{
         paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),
         paypal_client_id:env::var("PAYPAL_CLIENT_ID").unwrap_or_default(),

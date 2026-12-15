@@ -1,0 +1,171 @@
+{
+  "_comment": "Import this file as a Pterodactyl egg. Runtime image is published by .github/workflows/pterodactyl-image.yml.",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-15T00:00:00+00:00",
+  "name": "Twilight Store",
+  "author": "support@twilightsmp.com",
+  "description": "Combined React storefront and Rust/Axum payment API with persistent SQLite storage and Minecraft plugin delivery endpoints.",
+  "features": null,
+  "docker_images": {
+    "ghcr.io/zhaliejx/twilight-store:latest": "ghcr.io/zhaliejx/twilight-store:latest"
+  },
+  "file_denylist": [],
+  "startup": "node /opt/twilight-store/server.mjs",
+  "config": {
+    "files": {},
+    "startup": {
+      "done": "[Twilight Store] Storefront listening on"
+    },
+    "logs": {
+      "custom": []
+    },
+    "stop": "^C"
+  },
+  "scripts": {
+    "installation": {
+      "script": "mkdir -p /mnt/server/data && echo 'Twilight Store data directory prepared.'",
+      "container": "ghcr.io/pterodactyl/installers:debian",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Primary Allocation Port",
+      "description": "Must match the server's primary allocated TCP port.",
+      "env_variable": "SERVER_PORT",
+      "default_value": "8080",
+      "user_viewable": true,
+      "user_editable": false,
+      "rules": "required|integer|min:1|max:65535"
+    },
+    {
+      "name": "Public Store URL",
+      "description": "Public HTTPS origin, without a trailing slash. Example: https://store.example.com",
+      "env_variable": "PUBLIC_STORE_URL",
+      "default_value": "https://store.example.com",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:255"
+    },
+    {
+      "name": "SQLite Database URL",
+      "description": "Keep the database in the persistent Pterodactyl server volume.",
+      "env_variable": "DATABASE_URL",
+      "default_value": "sqlite:///home/container/data/twilight-store.db",
+      "user_viewable": true,
+      "user_editable": false,
+      "rules": "required|string|max:255"
+    },
+    {
+      "name": "API Internal Port",
+      "description": "Private API listener; do not allocate or expose this port separately.",
+      "env_variable": "API_PORT",
+      "default_value": "8081",
+      "user_viewable": false,
+      "user_editable": false,
+      "rules": "required|integer|min:1024|max:65535"
+    },
+    {
+      "name": "Initial Admin Username",
+      "description": "Username used for the first admin login.",
+      "env_variable": "INITIAL_USER",
+      "default_value": "Twilight",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:64"
+    },
+    {
+      "name": "Initial Admin Email",
+      "description": "Email address accepted as an alternative admin username.",
+      "env_variable": "INITIAL_GMAIL",
+      "default_value": "twilight@twilightsmp.com",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|email|max:255"
+    },
+    {
+      "name": "Initial Admin Password",
+      "description": "Set a unique password of at least 16 characters before starting the public store.",
+      "env_variable": "INITIAL_PASS",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|min:16|max:128"
+    },
+    {
+      "name": "Minecraft Plugin API Token",
+      "description": "Long random secret shared with the Twilight Store Paper plugin. Generate a unique value; do not reuse another service's token.",
+      "env_variable": "PLUGIN_API_TOKEN",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|min:32|max:255"
+    },
+    {
+      "name": "PayMongo Secret Key",
+      "description": "Optional. Store a PayMongo test secret key first; never use a public key here.",
+      "env_variable": "PAYMONGO_SECRET_KEY",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:255"
+    },
+    {
+      "name": "PayMongo Webhook Secret",
+      "description": "Optional. Signing secret generated when registering the PayMongo webhook endpoint.",
+      "env_variable": "PAYMONGO_WEBHOOK_SECRET",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:255"
+    },
+    {
+      "name": "PayPal Client ID",
+      "description": "Optional PayPal REST application client ID.",
+      "env_variable": "PAYPAL_CLIENT_ID",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:255"
+    },
+    {
+      "name": "PayPal Client Secret",
+      "description": "Optional PayPal REST application secret.",
+      "env_variable": "PAYPAL_CLIENT_SECRET",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:255"
+    },
+    {
+      "name": "PayPal Webhook ID",
+      "description": "Optional PayPal webhook ID used for signature verification.",
+      "env_variable": "PAYPAL_WEBHOOK_ID",
+      "default_value": "",
+      "user_viewable": false,
+      "user_editable": true,
+      "rules": "nullable|string|max:255"
+    },
+    {
+      "name": "PayPal API Base URL",
+      "description": "Use sandbox for testing; switch to live only after account approval.",
+      "env_variable": "PAYPAL_BASE_URL",
+      "default_value": "https://api-m.sandbox.paypal.com",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|url|max:255"
+    },
+    {
+      "name": "Rust Log Level",
+      "description": "Runtime log filter.",
+      "env_variable": "RUST_LOG",
+      "default_value": "info",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:32"
+    }
+  ]
+}\n

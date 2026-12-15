@@ -1,6 +1,6 @@
 # Twilight Store — Pterodactyl deployment
 
-This egg runs the React storefront and Rust/Axum API in one Pterodactyl server allocation. The Node runtime serves the Vite build, proxies `/api/*` and `/health` to the private Axum listener, and supervises the API process. SQLite is stored at `/home/container/twilight-store.db`, directly in the persistent Pterodactyl server volume so it does not depend on a separately created subdirectory.
+This egg runs the React storefront and Rust/Axum API in one Pterodactyl server allocation. The Node runtime serves the Vite build, proxies `/api/*` and `/health` to the private Axum listener, and supervises the API process. SQLite is stored at `twilight-store.db in the server working directory`, directly in the persistent Pterodactyl server volume so it does not depend on a separately created subdirectory.
 
 ## 1. Publish the runtime image
 
@@ -52,7 +52,7 @@ Set the plugin's `api-url` to the public store origin and `api-token` to the exa
 
 ## Notes
 
-- The SQLite database is persistent at `/home/container/twilight-store.db`; back it up regularly.
+- The SQLite database is persistent at `twilight-store.db in the server working directory`; back it up regularly.
 - Do not put payment credentials in the frontend or Git repository.
 - Change all example/default admin credentials before exposing the store.
 - Run sandbox transactions and confirm webhook delivery and in-game fulfilment before accepting real payments.

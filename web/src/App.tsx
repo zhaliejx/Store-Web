@@ -320,7 +320,7 @@ export default function App() {
             </div>
             <div className="hero-art">
               <div className="hero-orbit orbit-one" />
-              <div className="hero-orbit orbit-two" />              <div className="hero-glow" />              <Store size={132} strokeWidth={0.8} />
+              <div className="hero-orbit orbit-two" />              <div className="hero-glow" />              <div className="voxel-cube" aria-hidden="true"><span /></div>
             </div>
             <div className="hero-index">
               01 <span /> 04

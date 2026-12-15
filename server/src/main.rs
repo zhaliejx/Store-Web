@@ -1,0 +1,185 @@
+use axum::{extract::State, http::{header, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
+use std::{env, net::SocketAddr, sync::Arc};
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tracing::{error, info};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState { db: SqlitePool, http: Client, config: Arc<Config> }
+struct Config {
+    paymongo_secret: String, paypal_client_id: String, paypal_client_secret: String,
+    paypal_base: String, public_url: String, plugin_token: String,
+}
+#[derive(Serialize)]
+struct Product { id: String, name: String, description: String, price: f64, currency: String, category: String }
+#[derive(Deserialize)]
+struct CheckoutRequest { payment_method: String, items: Vec<CartItem>, player_name: Option<String> }
+#[derive(Deserialize)]
+struct CartItem { product_id: String, quantity: i64 }
+#[derive(Serialize)]
+struct CheckoutResponse { order_id: String, checkout_url: String, provider: String }
+#[derive(Serialize)]
+struct ApiError { error: String }
+
+fn fail(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
+    (status, Json(ApiError { error: message.into() }))
+}
+
+async fn health() -> Json<Value> { Json(json!({"status":"ok","service":"twilight-store-api"})) }
+
+async fn products(State(state): State<AppState>) -> Result<Json<Vec<Product>>, (StatusCode, Json<ApiError>)> {
+    let rows = sqlx::query_as::<_, (String,String,String,i64,String,String)>(
+        "SELECT id,name,description,price_minor,currency,category FROM products WHERE active=1 ORDER BY created_at DESC"
+    ).fetch_all(&state.db).await.map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(rows.into_iter().map(|(id,name,description,minor,currency,category)| Product {
+        id,name,description,price:minor as f64/100.0,currency,category
+    }).collect()))
+}
+
+async fn checkout(State(state): State<AppState>, Json(input): Json<CheckoutRequest>)
+    -> Result<Json<CheckoutResponse>, (StatusCode, Json<ApiError>)> {
+    if input.items.is_empty() || input.items.len()>30 { return Err(fail(StatusCode::BAD_REQUEST,"Cart is empty or too large")); }
+    if !["gcash","maya","paypal"].contains(&input.payment_method.as_str()) {
+        return Err(fail(StatusCode::BAD_REQUEST,"Unsupported payment method"));
+    }
+    let mut lines=Vec::new(); let mut total:i64=0;
+    for item in input.items {
+        if item.quantity<1 || item.quantity>50 { return Err(fail(StatusCode::BAD_REQUEST,"Invalid item quantity")); }
+        let row=sqlx::query_as::<_,(String,String,i64,String)>(
+            "SELECT id,name,price_minor,currency FROM products WHERE id=? AND active=1"
+        ).bind(&item.product_id).fetch_optional(&state.db).await
+          .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?
+          .ok_or_else(||fail(StatusCode::BAD_REQUEST,"A product is unavailable"))?;
+        total=total.checked_add(row.2.checked_mul(item.quantity).ok_or_else(||fail(StatusCode::BAD_REQUEST,"Cart total overflow"))?)
+          .ok_or_else(||fail(StatusCode::BAD_REQUEST,"Cart total overflow"))?;
+        lines.push(json!({"product_id":row.0,"name":row.1,"unit_amount":row.2,"quantity":item.quantity,"currency":row.3}));
+    }
+    let order_id=Uuid::new_v4().to_string();
+    let items_json=serde_json::to_string(&lines).unwrap_or_else(|_|"[]".into());
+    sqlx::query("INSERT INTO orders(id,payment_method,total_minor,items_json,player_name) VALUES(?,?,?,?,?)")
+        .bind(&order_id).bind(&input.payment_method).bind(total).bind(items_json).bind(input.player_name)
+        .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+
+    let result=match input.payment_method.as_str() {
+        "gcash" | "maya" => create_paymongo_checkout(&state,&order_id,total,&lines,&input.payment_method).await,
+        "paypal" => create_paypal_order(&state,&order_id,total).await,
+        _ => unreachable!(),
+    };
+    match result {
+        Ok((url,reference)) => {
+            sqlx::query("UPDATE orders SET provider_reference=?,checkout_url=? WHERE id=?")
+                .bind(reference).bind(&url).bind(&order_id).execute(&state.db).await
+                .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+            Ok(Json(CheckoutResponse{order_id,checkout_url:url,provider:input.payment_method}))
+        },
+        Err(message) => {
+            error!("Checkout provider error: {message}");
+            let _=sqlx::query("UPDATE orders SET status='checkout_failed' WHERE id=?").bind(&order_id).execute(&state.db).await;
+            Err(fail(StatusCode::BAD_GATEWAY,message))
+        }
+    }
+}
+
+async fn create_paymongo_checkout(state:&AppState,order_id:&str,total:i64,lines:&[Value],method:&str)->Result<(String,String),String>{
+    if state.config.paymongo_secret.is_empty(){return Err("PayMongo is not configured".into());}
+    let payment_type=if method=="gcash"{"gcash"}else{"paymaya"};
+    let line_items:Vec<Value>=lines.iter().map(|l|json!({
+        "currency":"PHP","amount":l["unit_amount"],"name":l["name"],
+        "quantity":l["quantity"],"description":"Twilight Store order"
+    })).collect();
+    let body=json!({"data":{"attributes":{
+        "billing":{"name":"Twilight Store Customer"},
+        "cancel_url":format!("{}/?checkout=cancelled",state.config.public_url),
+        "success_url":format!("{}/?checkout=return&order={}",state.config.public_url,order_id),
+        "description":format!("Twilight Store order {order_id}"),
+        "line_items":line_items,"payment_method_types":[payment_type],
+        "reference_number":order_id,"send_email_receipt":false
+    }}});
+    let response=state.http.post("https://api.paymongo.com/v1/checkout_sessions")
+        .basic_auth(&state.config.paymongo_secret,Some(""))
+        .json(&body).send().await.map_err(|e|e.to_string())?;
+    let status=response.status();let data:Value=response.json().await.map_err(|e|e.to_string())?;
+    if !status.is_success(){return Err(data.to_string());}
+    let url=data["data"]["attributes"]["checkout_url"].as_str().ok_or("PayMongo did not return a checkout URL")?.to_string();
+    let reference=data["data"]["id"].as_str().unwrap_or(order_id).to_string();
+    let _=total;
+    Ok((url,reference))
+}
+
+async fn create_paypal_order(state:&AppState,order_id:&str,total:i64)->Result<(String,String),String>{
+    if state.config.paypal_client_id.is_empty()||state.config.paypal_client_secret.is_empty(){return Err("PayPal is not configured".into());}
+    let base=state.config.paypal_base.trim_end_matches('/');
+    let token_response=state.http.post(format!("{base}/v1/oauth2/token"))
+        .basic_auth(&state.config.paypal_client_id,Some(&state.config.paypal_client_secret))
+        .form(&[("grant_type","client_credentials")]).send().await.map_err(|e|e.to_string())?;
+    let token_status=token_response.status();let token_data:Value=token_response.json().await.map_err(|e|e.to_string())?;
+    if !token_status.is_success(){return Err(token_data.to_string());}
+    let token=token_data["access_token"].as_str().ok_or("PayPal access token missing")?;
+    let value=format!("{:.2}",total as f64/100.0);
+    let response=state.http.post(format!("{base}/v2/checkout/orders"))
+        .bearer_auth(token).json(&json!({"intent":"CAPTURE","purchase_units":[{
+            "reference_id":order_id,"custom_id":order_id,"amount":{"currency_code":"PHP","value":value}
+        }],"application_context":{"brand_name":"Twilight Store","user_action":"PAY_NOW",
+            "return_url":format!("{}/?paypal=return&order={}",state.config.public_url,order_id),
+            "cancel_url":format!("{}/?paypal=cancel",state.config.public_url)}}))
+        .send().await.map_err(|e|e.to_string())?;
+    let status=response.status();let data:Value=response.json().await.map_err(|e|e.to_string())?;
+    if !status.is_success(){return Err(data.to_string());}
+    let url=data["links"].as_array().and_then(|links|links.iter().find(|l|l["rel"]=="approve"))
+        .and_then(|l|l["href"].as_str()).ok_or("PayPal approval URL missing")?.to_string();
+    let reference=data["id"].as_str().ok_or("PayPal order ID missing")?.to_string();
+    Ok((url,reference))
+}
+
+// Provider webhooks must be verified before changing an order to paid.
+// These endpoints deliberately fail closed until provider-specific signing secrets
+// and signature validation are configured and tested.
+async fn paymongo_webhook() -> (StatusCode, Json<ApiError>) {
+    fail(StatusCode::NOT_IMPLEMENTED,"Webhook verification is not configured; no order was marked paid")
+}
+async fn paypal_webhook() -> (StatusCode, Json<ApiError>) {
+    fail(StatusCode::NOT_IMPLEMENTED,"PayPal webhook verification is not configured; no order was marked paid")
+}
+
+async fn plugin_claims(State(state):State<AppState>,headers:axum::http::HeaderMap)->Result<Json<Vec<Value>>,(StatusCode,Json<ApiError>)>{
+    let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
+    let expected=format!("Bearer {}",state.config.plugin_token);
+    if state.config.plugin_token.is_empty()||supplied!=expected{return Err(fail(StatusCode::UNAUTHORIZED,"Invalid plugin token"));}
+    let rows=sqlx::query_as::<_,(String,String,String)>(
+        "SELECT id,items_json,COALESCE(player_name,'') FROM orders WHERE status='paid' AND delivered_at IS NULL ORDER BY created_at LIMIT 100"
+    ).fetch_all(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(rows.into_iter().map(|(id,items,player)|json!({"order_id":id,"items":serde_json::from_str::<Value>(&items).unwrap_or(json!([])),"player_name":player})).collect()))
+}
+
+#[tokio::main]
+async fn main()->Result<(),Box<dyn std::error::Error>>{
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt().with_env_filter("info").init();
+    let database_url=env::var("DATABASE_URL").unwrap_or_else(|_|"sqlite://twilight-store.db".into());
+    let db=SqlitePoolOptions::new().max_connections(5).connect(&database_url).await?;
+    sqlx::migrate!("./migrations").run(&db).await?;
+    let config=Config{
+        paymongo_secret:env::var("PAYMONGO_SECRET_KEY").unwrap_or_default(),
+        paypal_client_id:env::var("PAYPAL_CLIENT_ID").unwrap_or_default(),
+        paypal_client_secret:env::var("PAYPAL_CLIENT_SECRET").unwrap_or_default(),
+        paypal_base:env::var("PAYPAL_BASE_URL").unwrap_or_else(|_|"https://api-m.sandbox.paypal.com".into()),
+        public_url:env::var("PUBLIC_STORE_URL").unwrap_or_else(|_|"http://localhost:5173".into()),
+        plugin_token:env::var("PLUGIN_API_TOKEN").unwrap_or_default(),
+    };
+    let origin=env::var("WEB_ORIGIN").unwrap_or_else(|_|"http://localhost:5173".into());
+    let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION]);
+    let state=AppState{db,http:Client::new(),config:Arc::new(config)};
+    let app=Router::new().route("/health",get(health)).route("/api/products",get(products))
+        .route("/api/checkout",post(checkout)).route("/api/webhooks/paymongo",post(paymongo_webhook))
+        .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims))
+        .with_state(state).layer(cors).layer(TraceLayer::new_for_http());
+    let addr=SocketAddr::from(([0,0,0,0],env::var("PORT").ok().and_then(|v|v.parse().ok()).unwrap_or(8080)));
+    info!("Twilight Store API listening on {addr}");
+    let listener=tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener,app).await?;
+    Ok(())
+}

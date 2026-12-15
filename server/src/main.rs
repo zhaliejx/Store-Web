@@ -69,7 +69,7 @@ async fn authorize_admin(state:&AppState,headers:&axum::http::HeaderMap)->bool {
         .bind(digest).bind(now).fetch_one(&state.db).await.unwrap_or(0)>0
 }
 
-async fn admin_login(State(state):State<AppState>,Json(input):Json<AdminLogin>)
+async fn admin_login(State(state):State<AppState>,headers:axum::http::HeaderMap,Json(input):Json<AdminLogin>)
     -> Result<impl IntoResponse,(StatusCode,Json<ApiError>)> {
     let username=input.username.trim();
     let valid_user=username==state.config.initial_user || username==state.config.initial_gmail;
@@ -82,10 +82,14 @@ async fn admin_login(State(state):State<AppState>,Json(input):Json<AdminLogin>)
     sqlx::query("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)")
         .bind(digest).bind(now+43200).execute(&state.db).await
         .map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
-    let mut headers=axum::http::HeaderMap::new();
-    headers.insert(header::SET_COOKIE,HeaderValue::from_str(&format!("twilight_admin={}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=43200",token))
+    let forwarded_https=headers.get("x-forwarded-proto").and_then(|v|v.to_str().ok())
+        .map(|v|v.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https")).unwrap_or(false);
+    let origin_https=headers.get(header::ORIGIN).and_then(|v|v.to_str().ok()).map(|v|v.starts_with("https://")).unwrap_or(false);
+    let secure=if forwarded_https||origin_https{"; Secure"}else{""};
+    let mut response_headers=axum::http::HeaderMap::new();
+    response_headers.insert(header::SET_COOKIE,HeaderValue::from_str(&format!("twilight_admin={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200{}",token,secure))
         .map_err(|_|fail(StatusCode::INTERNAL_SERVER_ERROR,"Could not create admin session"))?);
-    Ok((headers,Json(json!({"authenticated":true,"expires_in":43200}))))
+    Ok((response_headers,Json(json!({"authenticated":true,"expires_in":43200}))))
 }
 
 async fn admin_session(State(state):State<AppState>,headers:axum::http::HeaderMap)

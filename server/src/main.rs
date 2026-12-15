@@ -454,7 +454,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
         initial_pass:env::var("INITIAL_PASS").unwrap_or_else(|_|"Twilight".into()),
         initial_gmail:env::var("INITIAL_GMAIL").unwrap_or_else(|_|"twilight@twilightsmp.com".into()),
     };
-    let origin=env::var("WEB_ORIGIN").unwrap_or_else(|_|"http://localhost:5173".into());
+    let origin=env::var("WEB_ORIGIN").ok().filter(|value|!value.trim().is_empty()).or_else(||env::var("PUBLIC_STORE_URL").ok()).unwrap_or_else(||"http://localhost:5173".into());
     let cors=CorsLayer::new().allow_origin(origin.parse::<HeaderValue>()?).allow_methods([Method::GET,Method::POST,Method::OPTIONS]).allow_headers([header::CONTENT_TYPE,header::AUTHORIZATION,header::COOKIE]).allow_credentials(true);
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
     let app=Router::new().route("/health",get(health)).route("/api/admin/login",post(admin_login)).route("/api/admin/session",get(admin_session)).route("/api/admin/logout",post(admin_logout)).route("/api/products",get(products)).route("/api/admin/products",post(admin_create_product)).route("/api/admin/products/:id",axum::routing::delete(admin_delete_product))

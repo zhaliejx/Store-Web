@@ -147,6 +147,11 @@ async fn admin_create_product(State(state):State<AppState>,headers:axum::http::H
         !input.price.is_finite()||input.price<=0.0||input.price>1_000_000.0 {
         return Err(fail(StatusCode::BAD_REQUEST,"Invalid product fields"));
     }
+    if let Some(ref image)=input.image {
+        if !["data:image/png;base64,","data:image/jpeg;base64,","data:image/webp;base64,","data:image/gif;base64,"].iter().any(|p|image.starts_with(p)) || image.len()>3_600_000 {
+            return Err(fail(StatusCode::BAD_REQUEST,"Use a PNG, JPG, WebP, or GIF image no larger than 2.5 MB."));
+        }
+    }
     let id=format!("tw-{}",Uuid::new_v4().simple());
     let minor=(input.price*100.0).round() as i64;
     sqlx::query("INSERT INTO products(id,name,description,price_minor,currency,category,image) VALUES(?,?,?,?,'PHP',?,?)")

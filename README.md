@@ -33,7 +33,7 @@ cargo run
 Paper plugin:
 ```sh
 cd plugin
-./gradlew build
+gradle build
 ```
 
 See each component README for configuration. Payment processing remains disabled until valid provider credentials and webhook verification secrets are configured.

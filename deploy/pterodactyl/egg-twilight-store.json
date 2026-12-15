@@ -6,7 +6,7 @@
   },
   "exported_at": "2026-12-15T00:00:00+00:00",
   "name": "Twilight Store",
-  "author": "zhaliejx",
+  "author": "twilight@twilightsmp.com",
   "description": "Combined React storefront and Rust/Axum payment API with persistent SQLite storage and Minecraft plugin delivery endpoints.",
   "features": null,
   "docker_images": {
@@ -15,13 +15,9 @@
   "file_denylist": [],
   "startup": "node /opt/twilight-store/server.mjs",
   "config": {
-    "files": {},
-    "startup": {
-      "done": "[Twilight Store] Storefront listening on"
-    },
-    "logs": {
-      "custom": []
-    },
+    "files": "{}",
+    "startup": "{\"done\":\"[Twilight Store] Storefront listening on\"}",
+    "logs": "{}",
     "stop": "^C"
   },
   "scripts": {

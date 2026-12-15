@@ -16,7 +16,7 @@
   "startup": "node /opt/twilight-store/server.mjs",
   "config": {
     "files": "{}",
-    "startup": "{\\"done\\":\\"[Twilight Store] Storefront listening on\\"}",
+    "startup": "{\"done\":\"[Twilight Store] Storefront listening on\"}",
     "logs": "{}",
     "stop": "^C"
   },

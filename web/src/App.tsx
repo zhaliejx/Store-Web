@@ -70,7 +70,7 @@ const money = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type CartLine = { product: Product; quantity: number };
-const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8080' : window.location.origin)).replace(/\\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8080' : window.location.origin)).replace(/\/$/, '');
 const productImage = (category: string) =>
   category === 'Ranks'
     ? 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=900&q=85'

@@ -10,7 +10,7 @@ const distRoot = path.join(webRoot, "dist");
 const apiPort = Number.parseInt(process.env.API_PORT || "8081", 10);
 const publicPort = Number.parseInt(process.env.SERVER_PORT || process.env.PORT || "8080", 10);
 const host = "0.0.0.0";
-const databaseUrl = process.env.DATABASE_URL || "sqlite:///home/container/twilight-store.db";
+const databaseUrl = process.env.DATABASE_URL || "sqlite://twilight-store.db";
 const api = spawn("/usr/local/bin/twilight-store-api", [], {
   env: {
     ...process.env,

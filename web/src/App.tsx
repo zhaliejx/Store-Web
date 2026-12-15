@@ -24,45 +24,6 @@ type Product = {
   image: string;
   featured?: boolean;
 };
-const initialProducts: Product[] = [
-  {
-    id: 'tw-001',
-    name: 'Twilight Premium',
-    description: 'A premium membership with exclusive server perks.',
-    price: 249,
-    category: 'Ranks',
-    image:
-      'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=900&q=85',
-    featured: true,
-  },
-  {
-    id: 'tw-002',
-    name: 'Celestial Rank',
-    description: 'Stand out with additional privileges and cosmetics.',
-    price: 499,
-    category: 'Ranks',
-    image:
-      'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=900&q=85',
-  },
-  {
-    id: 'tw-003',
-    name: '2,500 Credits',
-    description: 'A balance top-up for the in-game store.',
-    price: 99,
-    category: 'Currency',
-    image:
-      'https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?auto=format&fit=crop&w=900&q=85',
-  },
-  {
-    id: 'tw-004',
-    name: 'Mystery Crate',
-    description: 'A curated collection of rare in-game rewards.',
-    price: 149,
-    category: 'Items',
-    image:
-      'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=900&q=85',
-  },
-];
 const money = (n: number) =>
   new Intl.NumberFormat('en-PH', {
     style: 'currency',
@@ -79,7 +40,7 @@ const productImage = (category: string) =>
       : 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=900&q=85';
 
 export default function App() {
-  const [products, setProducts] = useState(initialProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [page, setPage] = useState<'store' | 'admin'>(window.location.pathname.split(String.fromCharCode(47)).filter(Boolean).slice(-2).join('-') === 'secret-admin' ? 'admin' : 'store');
   const [category, setCategory] = useState('All');
@@ -100,6 +61,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState('');
   const [checkingOut, setCheckingOut] = useState(false);
   const [apiAvailable, setApiAvailable] = useState(false);
+  const [productsLoading, setProductsLoading] = useState(true);
   useEffect(() => {
     if (page !== 'admin') { setAdminChecking(false); return; }
     if (!API_URL) { setAdminChecking(false); return; }
@@ -110,6 +72,7 @@ export default function App() {
   }, [page]);
   useEffect(() => {
     if (!API_URL) return;
+    setProductsLoading(true);
     fetch(`${API_URL}/api/products`)
       .then(r => {
         if (!r.ok) throw new Error('API unavailable');
@@ -125,15 +88,15 @@ export default function App() {
             category: string;
           }>
         ) => {
-          if (rows.length) {
-            setProducts(
-              rows.map(p => ({ ...p, image: productImage(p.category) }))
-            );
-            setApiAvailable(true);
-          }
+          setProducts(rows.map(p => ({ ...p, image: productImage(p.category) })));
+          setApiAvailable(true);
         }
       )
-      .catch(() => setApiAvailable(false));
+      .catch(() => {
+        setProducts([]);
+        setApiAvailable(false);
+      })
+      .finally(() => setProductsLoading(false));
   }, []);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -285,6 +248,7 @@ export default function App() {
       if (!response.ok)
         throw new Error(data.error || 'Could not remove product');
       setProducts(items => items.filter(p => p.id !== id));
+      setCart(items => items.filter(line => line.product.id !== id));
       setNotice('Product removed from the storefront.');
     } catch (error) {
       setNotice(
@@ -424,7 +388,9 @@ export default function App() {
               ))}
             </div>
             {filtered.length === 0 && (
-              <div className="empty-state">No products match that search.</div>
+              <div className="empty-state">
+                {productsLoading ? 'Loading the catalog…' : products.length === 0 ? (apiAvailable ? 'The shelves are empty. Products added by the store owner will appear here.' : 'The store catalog is temporarily unavailable.') : 'No products match that search.'}
+              </div>
             )}
           </section>
           <section className="service-strip">

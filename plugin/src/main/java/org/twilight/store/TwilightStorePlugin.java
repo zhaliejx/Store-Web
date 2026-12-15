@@ -74,8 +74,8 @@ public final class TwilightStorePlugin extends JavaPlugin {
     }
 
     private void deliver(String orderId, String playerName, JsonArray items) {
-        if (!playerName.matches("[A-Za-z0-9_]{3,16}")) {
-            getLogger().warning("Order " + orderId + " has an invalid Minecraft username; it was not delivered.");
+        if (!orderId.matches("[a-f0-9-]{36}") || !playerName.matches("[A-Za-z0-9_]{3,16}")) {
+            getLogger().warning("Order " + orderId + " has invalid delivery identity; it was not delivered.");
             processing.remove(orderId);
             return;
         }
@@ -86,23 +86,37 @@ public final class TwilightStorePlugin extends JavaPlugin {
             return;
         }
 
+        java.util.List<String> commands = new java.util.ArrayList<>();
+        try {
+            for (JsonElement element : items) {
+                JsonObject item = element.getAsJsonObject();
+                String productId = item.get("product_id").getAsString();
+                int quantity = Math.max(1, Math.min(50, item.get("quantity").getAsInt()));
+                java.util.List<String> templates = productCommands.getStringList(productId);
+                if (templates.isEmpty()) {
+                    throw new IllegalStateException("No delivery commands configured for product " + productId);
+                }
+                for (String template : templates) {
+                    String command = template.replace("{player}", playerName)
+                        .replace("{product_id}", productId)
+                        .replace("{quantity}", Integer.toString(quantity))
+                        .replace("{order_id}", orderId);
+                    if (command.isBlank() || command.startsWith("/") || command.contains("\\n") || command.contains("\\r")) {
+                        throw new IllegalArgumentException("Invalid command template for product " + productId);
+                    }
+                    commands.add(command);
+                }
+            }
+            if (commands.isEmpty()) throw new IllegalStateException("Order contains no deliverable items");
+        } catch (Exception error) {
+            getLogger().severe("Order " + orderId + " was not delivered: " + error.getMessage());
+            processing.remove(orderId);
+            return;
+        }
+
         Bukkit.getScheduler().runTask(this, () -> {
             try {
-                for (JsonElement element : items) {
-                    JsonObject item = element.getAsJsonObject();
-                    String productId = item.get("product_id").getAsString();
-                    int quantity = Math.max(1, Math.min(50, item.get("quantity").getAsInt()));
-                    for (String template : productCommands.getStringList(productId)) {
-                        String command = template.replace("{player}", playerName)
-                            .replace("{product_id}", productId)
-                            .replace("{quantity}", Integer.toString(quantity))
-                            .replace("{order_id}", orderId);
-                        if (command.startsWith("/") || command.contains("\n") || command.contains("\r")) {
-                            throw new IllegalArgumentException("Invalid command template for product " + productId);
-                        }
-                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
-                    }
-                }
+                for (String command : commands) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
                 acknowledge(orderId);
             } catch (Exception error) {
                 getLogger().severe("Delivery failed for order " + orderId + ": " + error.getMessage());

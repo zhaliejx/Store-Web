@@ -25,7 +25,9 @@ export default function App() {
   const [mobileOpen,setMobileOpen] = useState(false);
   const [notice,setNotice] = useState("");
   const [newName,setNewName] = useState("");
-  const [newPrice,setNewPrice] = useState("99");\n  const [adminToken,setAdminToken] = useState("");\n  const [savingProduct,setSavingProduct] = useState(false);
+  const [newPrice,setNewPrice] = useState("99");
+  const [adminToken,setAdminToken] = useState("");
+  const [savingProduct,setSavingProduct] = useState(false);
   const [playerName,setPlayerName] = useState("");
   const [checkingOut,setCheckingOut] = useState(false);
   const [apiAvailable,setApiAvailable] = useState(false);

@@ -16,7 +16,7 @@ Upload or clone the repository into the container working directory. Copy .env.e
 npm install --no-audit --no-fund && npm start
 ~~~
 
-The root postinstall script installs the frontend dependencies. The start script builds the frontend and starts server.mjs. The process binds to 0.0.0.0 and reads PORT first, then SERVER_PORT.
+The root postinstall script installs the frontend dependencies. The start script builds the frontend and starts server.mjs. The process binds to 0.0.0.0 and uses Pterodactyl's SERVER_PORT allocation when present, otherwise PORT, then 8080.
 
 ## Environment
 

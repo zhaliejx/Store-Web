@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const ROOT=path.dirname(fileURLToPath(import.meta.url)), WEB=path.join(ROOT,'web','dist');
-const PORT=Number(process.env.PORT||process.env.SERVER_PORT||8080), HOST='0.0.0.0';
+const PORT=Number(process.env.SERVER_PORT||process.env.PORT||8080), HOST='0.0.0.0';
 const PUBLIC_URL=(process.env.PUBLIC_STORE_URL||'http://localhost:'+PORT).replace(/\/$/,'');
 const PLUGIN_TOKEN=process.env.PLUGIN_API_TOKEN||'', ADMIN_TOKEN=process.env.ADMIN_API_TOKEN||'';
 const USER=process.env.INITIAL_USER||process.env.INTIAL_USER||'Twilight';

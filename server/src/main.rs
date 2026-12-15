@@ -123,7 +123,7 @@ async fn admin_create_product(State(state):State<AppState>,headers:axum::http::H
 
 async fn admin_delete_product(State(state):State<AppState>,Path(id):Path<String>,headers:axum::http::HeaderMap)
     -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
-    if !authorize_admin(&state,&headers){return Err(fail(StatusCode::UNAUTHORIZED,"Admin token is missing or invalid"));}
+    if !authorize_admin(&state,&headers).await{return Err(fail(StatusCode::UNAUTHORIZED,"Admin login required"));}
     let result=sqlx::query("UPDATE products SET active=0 WHERE id=? AND active=1").bind(id)
         .execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
     if result.rows_affected()==0{return Err(fail(StatusCode::NOT_FOUND,"Product not found"));}

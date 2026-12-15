@@ -1,6 +1,6 @@
 # Twilight Store — Pterodactyl deployment
 
-This egg runs the React storefront and Rust/Axum API in one Pterodactyl server allocation. The Node runtime serves the Vite build, proxies `/api/*` and `/health` to the private Axum listener, and supervises the API process. SQLite is stored under `/home/container/data`, which is part of the Pterodactyl server volume and survives container rebuilds.
+This egg runs the React storefront and Rust/Axum API in one Pterodactyl server allocation. The Node runtime serves the Vite build, proxies `/api/*` and `/health` to the private Axum listener, and supervises the API process. SQLite is stored at `/home/container/twilight-store.db`, directly in the persistent Pterodactyl server volume so it does not depend on a separately created subdirectory.
 
 ## 1. Publish the runtime image
 
@@ -18,7 +18,7 @@ In the Pterodactyl admin panel:
 2. Select **Import Egg** and upload `deploy/pterodactyl/egg-twilight-store.json`.
 3. Confirm the Docker image is `ghcr.io/zhaliejx/twilight-store:latest`.
 4. Create a server using this egg and allocate one TCP port.
-5. Keep the server's data directory mounted as the normal Pterodactyl `/home/container` volume.
+5. Keep the server's normal persistent `/home/container` volume.
 
 ## 3. Configure variables
 
@@ -52,7 +52,7 @@ Set the plugin's `api-url` to the public store origin and `api-token` to the exa
 
 ## Notes
 
-- The SQLite database is persistent in `/home/container/data/twilight-store.db`; back it up regularly.
+- The SQLite database is persistent at `/home/container/twilight-store.db`; back it up regularly.
 - Do not put payment credentials in the frontend or Git repository.
 - Change all example/default admin credentials before exposing the store.
 - Run sandbox transactions and confirm webhook delivery and in-game fulfilment before accepting real payments.

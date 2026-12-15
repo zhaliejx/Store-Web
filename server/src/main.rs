@@ -226,6 +226,16 @@ async fn paypal_webhook() -> (StatusCode, Json<ApiError>) {
     fail(StatusCode::NOT_IMPLEMENTED,"Configure PayPal webhook signature verification before enabling PayPal webhook events")
 }
 
+async fn plugin_ack(State(state):State<AppState>,Path(order_id):Path<String>,headers:axum::http::HeaderMap)
+    -> Result<Json<Value>,(StatusCode,Json<ApiError>)> {
+    let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
+    let expected=format!("Bearer {}",state.config.plugin_token);
+    if state.config.plugin_token.is_empty()||supplied!=expected{return Err(fail(StatusCode::UNAUTHORIZED,"Invalid plugin token"));}
+    let result=sqlx::query("UPDATE orders SET delivered_at=CURRENT_TIMESTAMP WHERE id=? AND status='paid' AND delivered_at IS NULL")
+        .bind(order_id).execute(&state.db).await.map_err(|e|fail(StatusCode::INTERNAL_SERVER_ERROR,e.to_string()))?;
+    Ok(Json(json!({"acknowledged":result.rows_affected()>0})))
+}
+
 async fn plugin_claims(State(state):State<AppState>,headers:axum::http::HeaderMap)->Result<Json<Vec<Value>>,(StatusCode,Json<ApiError>)>{
     let supplied=headers.get(header::AUTHORIZATION).and_then(|v|v.to_str().ok()).unwrap_or("");
     let expected=format!("Bearer {}",state.config.plugin_token);
@@ -265,7 +275,7 @@ async fn main()->Result<(),Box<dyn std::error::Error>>{
     let state=AppState{db,http:Client::new(),config:Arc::new(config)};
     let app=Router::new().route("/health",get(health)).route("/api/products",get(products))
         .route("/api/checkout",post(checkout)).route("/api/checkout/paypal/capture",post(paypal_capture)).route("/api/webhooks/paymongo",post(paymongo_webhook))
-        .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims))
+        .route("/api/webhooks/paypal",post(paypal_webhook)).route("/api/plugin/claims",get(plugin_claims)).route("/api/plugin/claims/:order_id/ack",post(plugin_ack))
         .with_state(state).layer(cors).layer(TraceLayer::new_for_http());
     let addr=SocketAddr::from(([0,0,0,0],env::var("PORT").ok().and_then(|v|v.parse().ok()).unwrap_or(8080)));
     info!("Twilight Store API listening on {addr}");

@@ -70,7 +70,7 @@ const money = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type CartLine = { product: Product; quantity: number };
-const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:8080' : '');
+const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8080' : window.location.origin)).replace(/\\/$/, '');
 const productImage = (category: string) =>
   category === 'Ranks'
     ? 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=900&q=85'
@@ -447,7 +447,7 @@ export default function App() {
         </main>
       ) : (
         <main className="admin-wrap">
-          {adminChecking ? <div className="admin-login-card"><span className="eyebrow">TWILIGHT / AUTH</span><h1>Checking session</h1><p>Verifying administrator access…</p></div> : !adminAuthenticated ? <form className="admin-login-card" onSubmit={adminLogin}><span className="eyebrow">RESTRICTED AREA · SECRET ADMIN</span><h1>Admin sign in</h1><p>Authorized store operators only. Sign in with your configured administrator account.</p><label>Username or email<input autoComplete="username" value={adminUsername} onChange={e => setAdminUsername(e.target.value)} placeholder="Administrator username" required /></label><label>Password<input type="password" autoComplete="current-password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} placeholder="Password" required /></label><button className="primary-btn" type="submit" disabled={adminChecking}>Sign in <ArrowRight size={16}/></button>{!API_URL && <small className="admin-api-warning">Preview only: connect VITE_API_URL to the Rust API to enable secure login.</small>}</form> : <>
+          {adminChecking ? <div className="admin-login-card"><span className="eyebrow">TWILIGHT / AUTH</span><h1>Checking session</h1><p>Verifying administrator access…</p></div> : !adminAuthenticated ? <form className="admin-login-card" onSubmit={adminLogin}><span className="eyebrow">RESTRICTED AREA · SECRET ADMIN</span><h1>Admin sign in</h1><p>Authorized store operators only. Sign in with your configured administrator account.</p><label>Username or email<input autoComplete="username" value={adminUsername} onChange={e => setAdminUsername(e.target.value)} placeholder="Administrator username" required /></label><label>Password<input type="password" autoComplete="current-password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} placeholder="Password" required /></label><button className="primary-btn" type="submit" disabled={adminChecking}>Sign in <ArrowRight size={16}/></button>{!API_URL && <small className="admin-api-warning">API endpoint: same-origin Rust API proxy.</small>}</form> : <>
           <div className="admin-title">
             <div>
               <span className="eyebrow">STORE MANAGEMENT</span>
